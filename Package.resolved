@@ -1,5 +1,5 @@
 {
-  "originHash" : "1244e17d6ae2b12bd4611d2f470522b6009e39239d6394d474d607b17fb15f54",
+  "originHash" : "6f3be1d8a06a067cb38baf11e78d088c54a618012aad67c1f056cf20e6955795",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -13,10 +13,10 @@
     {
       "identity" : "eudi-lib-ios-iso18013-data-model",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-model.git",
+      "location" : "https://github.com/tdocouto-cb/eudi-lib-ios-iso18013-data-model.git",
       "state" : {
-        "revision" : "1bcbbdefa5f82b5c5822e5220b24683b2e7834ef",
-        "version" : "0.30.2"
+        "branch" : "feat/unlock-keys-with-index",
+        "revision" : "f8bd5052936f0c510ac24a5abe983f83abfdd4d4"
       }
     },
     {

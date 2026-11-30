@@ -13,6 +13,8 @@ let package = Package(
 			targets: ["EudiWalletKit"])
 	],
 	dependencies: [
+		// TEMP: the branch of eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-model#182. Remove this line when a data-model release has `SecureArea.unlockKeys`.
+		.package(url: "https://github.com/tdocouto-cb/eudi-lib-ios-iso18013-data-model.git", branch: "feat/unlock-keys-with-index"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-transfer.git", exact: "0.33.1"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-storage.git", exact: "0.27.1"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-sdjwt-swift.git", exact: "0.15.3"),
