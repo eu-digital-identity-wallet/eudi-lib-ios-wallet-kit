@@ -18,6 +18,8 @@ import Foundation
 import Testing
 import OpenID4VCI
 import MdocDataModel18013
+import MdocSecurity18013
+import WalletStorage
 
 @testable import EudiWalletKit
 
@@ -57,6 +59,73 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 		}
 		#expect(!jwks.isEmpty)
 	}
+
+	@Test("Refreshes a rejected deferred access token once and returns the new authorization", arguments: [false, true])
+	func refreshesRejectedToken(rotateRefreshToken: Bool) async throws {
+		let (service, networking, deferredDoc, options) = try makeDeferredPoll(rotateRefreshToken: rotateRefreshToken)
+		let result = try await service.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: options)
+
+		let requests = await networking.requests
+		#expect(requests == ["Bearer rejected-token", "refresh", "Bearer renewed-token"])
+		#expect(result.status == .deferred)
+		#expect(result.id == deferredDoc.id)
+		#expect(result.deferredIssuanceInterval == 15)
+		let metadata = try #require(DocMetadata(from: result.metadata))
+		let authorized = try JSONDecoder().decode(AuthorizedRequestData.self, from: #require(metadata.authorizedRequestData))
+		#expect(authorized.accessToken.accessToken == "renewed-token")
+		#expect(authorized.refreshToken?.refreshToken == (rotateRefreshToken ? "rotated-token" : "refresh-token"))
+
+		_ = try await service.requestDeferredIssuance(deferredDoc: result, credentialOptions: options)
+		let subsequentRequests = await networking.requests
+		#expect(subsequentRequests == requests + ["Bearer renewed-token"])
+	}
+
+	@Test("Propagates invalid_token when refresh is unavailable or the retried token is rejected", arguments: [false, true])
+	func boundsRejectedTokenRetry(hasRefreshToken: Bool) async throws {
+		let (service, networking, deferredDoc, options) = try makeDeferredPoll(hasRefreshToken: hasRefreshToken, rejectRenewedToken: true)
+		do {
+			_ = try await service.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: options)
+			Issue.record("Expected the issuer's invalid_token error")
+		} catch CredentialIssuanceError.invalidToken {}
+		let expected = hasRefreshToken ? ["Bearer rejected-token", "refresh", "Bearer renewed-token"] : ["Bearer rejected-token"]
+		let requests = await networking.requests
+		#expect(requests == expected)
+	}
+
+	private func makeDeferredPoll(hasRefreshToken: Bool = true, rotateRefreshToken: Bool = false,
+		rejectRenewedToken: Bool = false) throws -> (OpenId4VciService, DeferredPollNetworking, WalletStorage.Document, CredentialOptions) {
+		SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: InMemorySecureKeyStorage()))
+		let issuerURL = "https://deferred-poll.example"
+		let networking = DeferredPollNetworking(issuerURL: issuerURL, rotateRefreshToken: rotateRefreshToken, rejectRenewedToken: rejectRenewedToken)
+		let storageService = TestDataStorageService()
+		let config = OpenId4VciConfiguration(credentialIssuerURL: issuerURL, clientId: "test-wallet",
+			requireDpop: false, issuerMetadataPolicy: .ignoreSigned)
+		#if canImport(EudiEtsi1196x2)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+		#else
+		let trustConfig = TrustConfiguration(rootIaca: [])
+		#endif
+		let service = try OpenId4VciService(uiCulture: nil, config: config, networking: networking,
+			storage: StorageManager(storageService: storageService), storageService: storageService,
+			trustConfig: trustConfig, localAuthenticationContext: ThreadSafeAuthContext())
+		let options = CredentialOptions(credentialPolicy: .rotateUse, batchSize: 1)
+		let model = try JSONDecoder().decode(DeferredIssuanceModel.self, from: Data("""
+			{"deferredCredentialEndpoint":"\(issuerURL)/deferred","transactionId":{"value":"tx-1"},"publicKeys":[],"timeStamp":0}
+			""".utf8))
+		var accessToken = try IssuanceAccessToken(accessToken: "rejected-token", tokenType: .bearer)
+		accessToken.expiresIn = nil
+		let authorized = AuthorizedRequest(
+			accessToken: accessToken,
+			refreshToken: hasRefreshToken ? try IssuanceRefreshToken(refreshToken: "refresh-token") : nil,
+			credentialIdentifiers: nil, timeStamp: 0, dPopNonce: nil, grantType: nil)
+		let metadata = DocMetadata(credentialIssuerIdentifier: issuerURL, configurationIdentifier: "pid", docType: "urn:eudi:pid:1",
+			display: nil, issuerDisplay: nil, claims: nil, authorizedRequestData: try JSONEncoder().encode(AuthorizedRequestData(from: authorized)),
+			keyOptions: KeyOptions(secureAreaName: SoftwareSecureArea.name), credentialOptions: options)
+		let document = WalletStorage.Document(id: UUID().uuidString, docType: metadata.docType, docDataFormat: .sdjwt,
+			data: try JSONEncoder().encode(model), docKeyInfo: nil, createdAt: nil, metadata: metadata.toData(),
+			displayName: nil, status: .deferred)
+		return (service, networking, document, options)
+	}
 }
 
 /// Serves the issuer metadata fixture and a minimal authorization server metadata document.
@@ -79,5 +148,61 @@ private actor MetadataNetworking: Networking {
 
 	func data(for request: URLRequest) async throws -> (Data, URLResponse) {
 		try await data(from: request.url!)
+	}
+}
+
+private actor DeferredPollNetworking: Networking {
+	let issuerURL: String
+	let rotateRefreshToken: Bool
+	let rejectRenewedToken: Bool
+	private(set) var requests: [String] = []
+
+	init(issuerURL: String, rotateRefreshToken: Bool, rejectRenewedToken: Bool) {
+		self.issuerURL = issuerURL
+		self.rotateRefreshToken = rotateRefreshToken
+		self.rejectRenewedToken = rejectRenewedToken
+	}
+
+	func data(from url: URL) async throws -> (Data, URLResponse) {
+		if url.path.contains("openid-credential-issuer") {
+			return response(url, """
+				{"credential_issuer":"\(issuerURL)", "credential_endpoint":"\(issuerURL)/credential",
+				 "deferred_credential_endpoint":"\(issuerURL)/deferred", "authorization_servers":["\(issuerURL)"],
+				 "credential_configurations_supported":{"pid":{"format":"dc+sd-jwt","vct":"urn:eudi:pid:1"}}}
+				""")
+		}
+		return response(url, """
+			{"issuer":"\(issuerURL)","authorization_endpoint":"\(issuerURL)/authorize",
+			 "token_endpoint":"\(issuerURL)/token","response_types_supported":["code"]}
+			""")
+	}
+
+	func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+		let url = try #require(request.url)
+		switch url.path {
+		case "/token":
+			requests.append("refresh")
+			let body = try #require(request.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+			#expect(body.contains("grant_type=refresh_token"))
+			#expect(body.contains("refresh_token=refresh-token"))
+			let refreshToken = rotateRefreshToken ? #", "refresh_token":"rotated-token""# : ""
+			return response(url, """
+				{"token_type":"Bearer","access_token":"renewed-token","expires_in":600\(refreshToken)}
+				""")
+		case "/deferred":
+			let authorization = try #require(request.value(forHTTPHeaderField: "Authorization"))
+			requests.append(authorization)
+			if authorization == "Bearer rejected-token" || rejectRenewedToken {
+				return response(url, #"{"error":"invalid_token"}"#, statusCode: 401)
+			}
+			return response(url, #"{"transaction_id":"tx-1","interval":15}"#, statusCode: 202)
+		default:
+			return try await data(from: url)
+		}
+	}
+
+	private func response(_ url: URL, _ body: String, statusCode: Int = 200) -> (Data, URLResponse) {
+		(Data(body.utf8), HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: nil,
+			headerFields: ["Content-Type": "application/json"])!)
 	}
 }

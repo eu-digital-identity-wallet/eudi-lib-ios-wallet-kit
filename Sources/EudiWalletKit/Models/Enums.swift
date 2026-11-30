@@ -24,7 +24,7 @@ enum AsWebOutcome: @unchecked Sendable {
 
 enum AuthorizeRequestOutcome: @unchecked Sendable {
 	case authorized(AuthorizedRequest)
-	case presentation_request(URL)
+	case presentation_request(URL, AuthorizationRequested)
 }
 
 public enum DocTypeIdentifier: Sendable, Hashable, Codable {
