@@ -61,6 +61,7 @@ struct CoverageEdgeTests {
         }
     }
 
+    #if openid4vci
     @Test("Issuer response associates warnings with matching document metadata")
     func issuerResponseMapsWarningsByConfiguration() throws {
         let warning = RegistrationPolicyViolation(reason: .credentialNotCovered(credentialId: "pid"), message: "not covered")
@@ -106,6 +107,7 @@ struct CoverageEdgeTests {
         #expect(response.documentWarnings[noMetadata.id] == nil)
         #expect(response.documentWarnings.count == 1)
     }
+    #endif
 
     @Test("Status checks reject malformed status-list URLs")
     func documentStatusRejectsInvalidReference() async {
@@ -169,6 +171,7 @@ struct CoverageEdgeTests {
         }
     }
 
+    #if openid4vci || openid4vp
     @Test("Secure-area signature algorithms map supported curves and reject JOSE EdDSA")
     func secureAreaSignatureAlgorithmMapping() throws {
         #expect(try SecureAreaSigner.getSignatureAlgorithm(.ES256) == .ES256)
@@ -179,7 +182,9 @@ struct CoverageEdgeTests {
         #expect(throws: WalletError.self) { try SecureAreaSigner.getSignatureAlgorithm(.UNSET) }
         #expect(throws: WalletError.self) { try SecureAreaSigner.getSigningAlgorithm(.UNSET) }
     }
+    #endif
 
+    #if openid4vci
     @Test("Secure-area signer signs both raw inputs and JOSE header-payload inputs")
     func secureAreaSignerSignsInputs() async throws {
         let area = SoftwareSecureArea.create(storage: InMemorySecureKeyStorage())
@@ -208,6 +213,7 @@ struct CoverageEdgeTests {
         #expect(jwtSignature.count == 64)
         #expect(signer.algorithm == .ES256)
     }
+    #endif
 
     private func trustConfig() -> TrustConfiguration {
         #if canImport(EudiEtsi1196x2)

@@ -15,6 +15,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Foundation
 import Copyable
 import CryptoKit
@@ -298,3 +299,4 @@ extension OpenId4VciConfiguration {
 		return "\(prefix)\(hashHex)"
 	}
 }
+#endif

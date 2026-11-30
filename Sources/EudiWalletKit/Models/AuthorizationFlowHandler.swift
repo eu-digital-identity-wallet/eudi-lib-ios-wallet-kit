@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import AuthenticationServices
 import Foundation
 
@@ -99,3 +100,4 @@ extension WalletError {
 
 	}
 }
+#endif

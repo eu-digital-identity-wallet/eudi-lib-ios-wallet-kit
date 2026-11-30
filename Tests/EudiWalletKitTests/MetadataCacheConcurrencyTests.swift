@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Foundation
 import MdocDataModel18013
 import OpenID4VCI
@@ -158,3 +159,4 @@ private actor ConcurrentMetadataNetworking: Networking {
         try await data(from: #require(request.url))
     }
 }
+#endif

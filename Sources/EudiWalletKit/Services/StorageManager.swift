@@ -20,7 +20,6 @@ import MdocDataModel18013
 import WalletStorage
 import Logging
 import eudi_lib_sdjwt_swift
-import OpenID4VCI
 
 /// Storage manager. Provides services and view models
 public final class StorageManager: ObservableObject, @unchecked Sendable {

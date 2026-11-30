@@ -1,3 +1,4 @@
+#if openid4vci
 import Foundation
 import MdocDataModel18013
 import MdocSecurity18013
@@ -301,3 +302,4 @@ private struct VciCoverageNetworkAdapter: NetworkingProtocol {
         try await data(from: request.url ?? URL(string: "https://issuer.example")!)
     }
 }
+#endif

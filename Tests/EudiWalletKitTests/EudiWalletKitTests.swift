@@ -26,13 +26,16 @@ import SwiftCBOR
 @testable import JOSESwift
 import eudi_lib_sdjwt_swift
 import SwiftyJSON
-import OpenID4VCI
-import OpenID4VP
-import OpenID4VCI
 import X509
+#if openid4vci
+import OpenID4VCI
+import protocol OpenID4VCI.Networking
+#endif
+#if openid4vp
+import OpenID4VP
 import enum OpenID4VP.ClaimPathElement
 import struct OpenID4VP.ClaimPath
-import protocol OpenID4VCI.Networking
+#endif
 
 struct EudiWalletKitTests {
 
@@ -54,6 +57,7 @@ struct EudiWalletKitTests {
         #expect(firstWallet.eudiWalletConfig.serviceName != secondWallet.eudiWalletConfig.serviceName)
     }
 
+	#if openid4vp
 	@Test("Parse DCQL", arguments: [DocDataFormat.cbor, .sdjwt])
 	func testParseDcql(format: DocDataFormat) throws {
 		if format == .cbor { return } // skip cbor sample due to legacy schema differences
@@ -62,6 +66,7 @@ struct EudiWalletKitTests {
 		let (fmtsRequested, _, _) = try OpenId4VpUtils.parseDcqlFormats(testDcql,  idsToDocTypes: ["1": "urn:eu.europa.ec.eudi:pid:1"])
 		#expect(fmtsRequested.allSatisfy({ (k,v) in v == format }))
 	}
+	#endif
 
 	private func parseSdJwtClaims(for dt: String) throws -> (recreatedClaims: JSON, disclosures: [String]) {
 		let dataFileName = "sjwt-\(dt)-python"
@@ -144,6 +149,7 @@ struct EudiWalletKitTests {
 		#expect(firstChildDisplayName == "nationalities", "Expected array child display name to be parent claim name, got: \(String(describing: firstChildDisplayName))")
 	}
 
+	#if openid4vci
 	@Test("Dev Python issuer metadata decodes SD-JWT mDL portrait as bytes")
 	func testDevPythonIssuerMetadataDecodesSdJwtMdlPortraitAsBytes() throws {
 		let issuerData = try #require(Data(name: "dev-python-openid-credential-issuer", ext: "json", from: Bundle.module))
@@ -180,6 +186,7 @@ struct EudiWalletKitTests {
 			Issue.record("Expected portrait to decode as bytes, got \(portrait.dataValue)")
 		}
 	}
+	#endif
 
 	@Test("Get docType from mdoc", arguments: ["mdl"])
 	func testParseMdoc(dt: String) throws {
@@ -187,7 +194,7 @@ struct EudiWalletKitTests {
 			throw NSError(domain: "TestError", code: 1, userInfo: [NSLocalizedDescriptionKey: "Resource file not found: mdoc-\(dt).txt"])
 		}
 		let strData = try #require(String(data: data, encoding: .utf8))
-		let base64Data = try #require(Data(base64URLEncoded: strData.removeWhitespaceAndNewlines()))
+		let base64Data = try #require(Data(base64URLEncoded: strData.filter { !$0.isWhitespace }))
 		let iss: IssuerSigned = try IssuerSigned(data: [UInt8](base64Data))
 		#expect("org.iso.18013.5.1.mDL" == iss.issuerAuth.mso.docType)
 	}
@@ -273,6 +280,7 @@ struct EudiWalletKitTests {
 		}
 	}
 
+	#if openid4vp
 	@Test("Generate OpenId4Vp Session Transcript with JwkThumbprint") func testGenerateOpenId4VpSessionTranscriptWithJwkThumbprint() {
 		let OPENID4VP_1_0_SESSION_TRANSCRIPT = "83f6f682714f70656e494434565048616e646f7665725820048bc053c00442af9b8eed494cefdd9d95240d254b046b11b68013722aad38ac"
 		let clientId = "x509_san_dns:example.com"
@@ -286,6 +294,7 @@ struct EudiWalletKitTests {
 		let openid4VpHandover = OpenId4VpUtils.generateOpenId4VpHandover(clientId: clientId, responseUri: responseUri, nonce: nonce, jwkThumbprint: jwkThumbprint?.byteArray)
 		#expect(OPENID4VP_1_0_SESSION_TRANSCRIPT == SessionTranscript(handOver: openid4VpHandover).encode(options: CBOROptions()).toHexString())
 	}
+	#endif
 
 	@Test("Signature with JOSE Signer") func testJOSESigner() throws {
 		let keyAgreement = P256.KeyAgreement.PrivateKey()
@@ -326,7 +335,7 @@ struct EudiWalletKitTests {
 		Aw5lvD/8DxGIpbMClKWzdjpASTq7gJp0tnGaDlCVzhpQkM52OB3gQDrbQCS
 		dNSTTAc7kMAL5dIDjjj64UE4HmEh1NaM3HWAIulQwmA4wd+i4ZjwdYDR00G
 		qWsyPrizLD76QCPOHqP2cAAAAAElFTkSuQmCC
-		""".removeWhitespaceAndNewlines()
+		""".filter { !$0.isWhitespace }
 		let json = JSON(["photo": dataUrl])
 		let claims = try #require(json.toClaimsArray(pathPrefix: [], claimMetadata, nil)?.0)
 		let photo = try #require(claims.first { $0.name == "photo" })
@@ -365,6 +374,7 @@ struct EudiWalletKitTests {
 		}
 	}
 
+	#if openid4vci
 	@Test("Issuer credential reuse policy controls batch and reissue defaults")
 	func testResolveCredentialOptionsFromReusePolicy() async throws {
 		let service = try makeVciService(storageService: TestDataStorageService())
@@ -677,6 +687,7 @@ struct EudiWalletKitTests {
 		let keyData = Data(certificate.publicKey.subjectPublicKeyInfoBytes)
 		return keyData
 	}
+	#endif
 
 	@Test("JSON nested claim metadata labels only exact claim paths")
 	func testJsonNestedClaimMetadataUsesExactPathDisplay() throws {
@@ -761,6 +772,7 @@ actor InMemorySecureKeyStorage: SecureKeyStorage {
 	}
 }
 
+#if openid4vci
 final class RecordingWalletAttestationsProvider: WalletAttestationsProvider, @unchecked Sendable {
 	static let attestation = "test-key-attestation"
 
@@ -797,6 +809,7 @@ final class TestNetworking: Networking {
 		try await data(from: request.url ?? URL(string: "https://example.com")!)
 	}
 }
+#endif
 
 extension Data {
 	init?(name: String, ext: String, from bundle: Bundle) {
@@ -814,6 +827,7 @@ extension Data {
 	}
 }
 
+#if openid4vci
 private actor ProofCheckingWalletAttestationsProvider: WalletAttestationsProvider {
     nonisolated var requiresKeyProofs: Bool { true }
     static let attestation = "test-key-attestation"
@@ -852,3 +866,4 @@ private actor ProofCheckingWalletAttestationsProvider: WalletAttestationsProvide
         lastRequest = (thumbprints, nonce)
     }
 }
+#endif

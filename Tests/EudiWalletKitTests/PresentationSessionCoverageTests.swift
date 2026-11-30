@@ -75,6 +75,7 @@ struct PresentationSessionCoverageTests {
         #expect(session.wrpVerifierWarnings == service.wrpVerifierWarnings)
     }
 
+    #if openid4vp
     @Test("Uses request names for OpenID4VP warnings and reports unmatched requests")
     func decodesOpenIdRequestAndMissingData() async throws {
         let (id, info) = try mdocDocument()
@@ -97,6 +98,7 @@ struct PresentationSessionCoverageTests {
             #expect(error.localizationKey == "request_data_no_document")
         }
     }
+    #endif
 
     @Test("Rejects decoding when no documents are stored")
     func decodeRequestWithoutDocuments() async {

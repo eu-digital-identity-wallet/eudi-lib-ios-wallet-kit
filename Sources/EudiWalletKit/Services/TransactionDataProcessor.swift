@@ -5,6 +5,7 @@
  * You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0
  */
 
+#if openid4vp
 import Foundation
 import OpenID4VP
 import MdocDataModel18013
@@ -58,3 +59,4 @@ enum TransactionDataProcessor {
         return result
     }
 }
+#endif

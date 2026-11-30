@@ -5,6 +5,7 @@
  * You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0
  */
 
+#if openid4vp
 import Foundation
 import CryptoKit
 import MdocDataModel18013
@@ -129,3 +130,4 @@ public extension TransactionalData {
         }
     }
 }
+#endif

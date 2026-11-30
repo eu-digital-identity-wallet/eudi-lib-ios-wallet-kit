@@ -3,7 +3,9 @@ import Foundation
 import JSONWebSignature
 import MdocSecurity18013
 import MdocDataModel18013
+#if openid4vp
 import OpenID4VP
+#endif
 import StatiumSwift
 import SwiftASN1
 import Testing
@@ -196,7 +198,8 @@ struct StatusListTokenSignatureVerifierTests {
         #expect(status == .valid)
     }
 
-    @Test("WRPRC status trust failures block issuance and presentation under enforcement", arguments: [TrustPolicy.enforce, .warning], [false, true])
+    #if openid4vci || openid4vp
+    @Test("WRPRC status trust failures block the configured flow under enforcement", arguments: [TrustPolicy.enforce, .warning], [false, true])
     func registrationStatusTrustFailure(wrprcPolicy: TrustPolicy, encoded: Bool) async throws {
         try await checkRegistration(networkFailure: false, wrprcPolicy: wrprcPolicy, encoded: encoded)
     }
@@ -225,19 +228,24 @@ struct StatusListTokenSignatureVerifierTests {
             let service = DocumentStatusService(statusList: reference, trustConfig: config, owner: .credential(docType: "urn:eudi:pid:1"))
             return try await service.getStatus(networkingService: StubNetworking(data: statusToken, fails: networkFailure))
         }
+        let expectedReason: RegistrationFailureReason = networkFailure ? .statusRetrievalFailed : .statusTrustError
+        let shouldBlock = !networkFailure && wrprcPolicy == .enforce
+
+        #if openid4vci
         let issuer = WrpVciRegistrationValidator(trustConfig: trustConfig, statusCheck: statusCheck)
         let issuance = await issuer.validateCertificate(wrpac: registrationSigner.certificate.base64EncodedString(), wrprc: serializedCertificate, offeredConfigurations: [:])
         #expect(await issuer.wrpVciRegistrationPolicy?.sub == "registered-party")
         let issuanceWarnings = await issuer.wrpVciWarnings[""] ?? []
-        let expectedReason: RegistrationFailureReason = networkFailure ? .statusRetrievalFailed : .statusTrustError
         #expect(issuanceWarnings.contains { $0.reason == expectedReason })
         #expect(!issuanceWarnings.contains { $0.reason == .trustError })
         #expect(!issuanceWarnings.contains { $0.reason == .statusRevoked })
-        let shouldBlock = !networkFailure && wrprcPolicy == .enforce
         switch issuance {
         case .notGranted: #expect(shouldBlock)
         case .granted: #expect(!shouldBlock)
         }
+        #endif
+
+        #if openid4vp
         let verifier = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: DefaultDcqlQueryable(credentials: ["credential": ("pid", .cbor)], claimPaths: ["credential": []]), statusCheck: statusCheck)
         let dcql = try JSONDecoder().decode(DCQL.self, from: Data("{\"credentials\":[{\"id\":\"pid\",\"format\":\"mso_mdoc\",\"meta\":{\"doctype_value\":\"pid\"}}]}".utf8))
         let accessCertificate = try Certificate(derEncoded: Array(registrationSigner.certificate))
@@ -250,7 +258,9 @@ struct StatusListTokenSignatureVerifierTests {
         case .notGranted: #expect(shouldBlock)
         case .granted: #expect(!shouldBlock)
         }
+        #endif
     }
+    #endif
 
     private struct StubNetworking: NetworkingServiceType {
         let data: Data

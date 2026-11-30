@@ -1,3 +1,4 @@
+#if openid4vci || openid4vp
 import CryptoKit
 import Foundation
 import MdocDataModel18013
@@ -49,3 +50,4 @@ actor KeyAttestationTestSecureArea: SecureArea {
         await base.getStorage()
     }
 }
+#endif

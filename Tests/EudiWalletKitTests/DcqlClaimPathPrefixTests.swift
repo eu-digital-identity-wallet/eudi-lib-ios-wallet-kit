@@ -14,6 +14,7 @@
  limitations under the License.
  */
 
+#if openid4vp
 import Testing
 import Foundation
 import OpenID4VP
@@ -47,3 +48,4 @@ struct DcqlClaimPathPrefixTests {
     #expect(claims.map(\.path) == [country])
   }
 }
+#endif

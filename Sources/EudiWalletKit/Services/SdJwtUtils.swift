@@ -21,9 +21,10 @@ import CryptoKit
 import Logging
 import eudi_lib_sdjwt_swift
 import SwiftyJSON
-import OpenID4VCI
+import enum MdocDataModel18013.ClaimPathElement
+#if openid4vp
 import struct OpenID4VP.ClaimPath
-import enum OpenID4VP.ClaimPathElement
+#endif
 import JOSESwift
 
 public final class SdJwtUtils {
@@ -37,8 +38,8 @@ public final class SdJwtUtils {
 		if let cs = recreatedClaims.json.toClaimsArray(pathPrefix: [], md?.claimMetadata, uiCulture)?.0 { docClaims.append(contentsOf: cs) }
 		var type = docClaims.first(where: { $0.name == "vct"})?.stringValue
 		if type == nil || type!.isEmpty { type = docClaims.first(where: { $0.name == "evidence"})?.children?.first(where: { $0.name == "type"})?.stringValue }
-		let validFrom: Date? = if case let .date(s) = docClaims.first(where: { $0.name == JWTClaimNames.issuedAt})?.dataValue { ISO8601DateFormatter().date(from: s) } else { nil }
-		let validUntil: Date? = if case let .date(s) = docClaims.first(where: { $0.name == JWTClaimNames.expirationTime})?.dataValue { ISO8601DateFormatter().date(from: s) } else { nil }
+		let validFrom: Date? = if case let .date(s) = docClaims.first(where: { $0.name == "iat"})?.dataValue { ISO8601DateFormatter().date(from: s) } else { nil }
+		let validUntil: Date? = if case let .date(s) = docClaims.first(where: { $0.name == "exp"})?.dataValue { ISO8601DateFormatter().date(from: s) } else { nil }
 		let statusJson = recreatedClaims.json["status"].dictionary
 		let statusListJson = statusJson?["status_list"]?.dictionary
 		let statusURI = statusListJson?["uri"]?.string
@@ -69,13 +70,15 @@ public final class SdJwtUtils {
 		return recreateSdJwtClaims(sdJwt)
 	}
 
+	#if openid4vp
 	static func presentedClaimPaths(_ sdJwt: SignedSDJWT) -> [ClaimPath: Bool]? {
 		var paths: [ClaimPath: Bool] = [:]
 		guard recreateSdJwtClaims(sdJwt, visit: { path, isContainer in
-			if !path.isEmpty { paths[ClaimPath(path)] = isContainer }
+			if !path.isEmpty { paths[MdocDataModel18013.ClaimPath(path).openID4VPClaimPath] = isContainer }
 		}) != nil else { return nil }
 		return paths
 	}
+	#endif
 
 	private static func recreateSdJwtClaims(
 		_ sdJwt: SignedSDJWT, visit: (([ClaimPathElement], Bool) -> Void)? = nil
@@ -212,5 +215,11 @@ public final class SdJwtUtils {
 			}
 			return ECPublicKey(crv: curve, x: x, y: y)
 		}
+	}
+
+	static func vctToDocType(_ vct: String) -> String { vct.replacingOccurrences(of: "urn:", with: "").replacingOccurrences(of: ":", with: ".") }
+
+	static func vctToDocTypeMatch(_ s1: String, _ s2: String) -> Bool {
+		Self.vctToDocType(s1).hasPrefix(Self.vctToDocType(s2)) || Self.vctToDocType(s2).hasPrefix(Self.vctToDocType(s1))
 	}
 }

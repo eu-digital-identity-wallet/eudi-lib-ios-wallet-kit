@@ -12,6 +12,11 @@ let package = Package(
 			name: "EudiWalletKit",
 			targets: ["EudiWalletKit"])
 	],
+	traits: [
+		.default(enabledTraits: ["openid4vci", "openid4vp"]),
+		.trait(name: "openid4vci", description: "Credential issuance using OpenID4VCI."),
+		.trait(name: "openid4vp", description: "Remote presentation using OpenID4VP."),
+	],
 	dependencies: [
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-transfer.git", exact: "0.33.1"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-storage.git", exact: "0.27.1"),
@@ -19,6 +24,7 @@ let package = Package(
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vp-swift.git", exact: "0.44.3"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift.git", exact: "0.56.2"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-statium-swift.git", exact: "0.6.3"),
+		.package(url: "https://github.com/airsidemobile/JOSESwift.git", from: "3.0.0"),
     	.package(url: "https://github.com/apple/swift-docc-plugin", from: "1.5.0"),
 	],
 	targets: [
@@ -29,10 +35,11 @@ let package = Package(
 			dependencies: [
 				.product(name: "MdocDataTransfer18013", package: "eudi-lib-ios-iso18013-data-transfer"),
 				.product(name: "WalletStorage", package: "eudi-lib-ios-wallet-storage"),
-				.product(name: "OpenID4VP", package: "eudi-lib-ios-openid4vp-swift"),
-				.product(name: "OpenID4VCI", package: "eudi-lib-ios-openid4vci-swift"),
+				.product(name: "OpenID4VP", package: "eudi-lib-ios-openid4vp-swift", condition: .when(traits: ["openid4vp"])),
+				.product(name: "OpenID4VCI", package: "eudi-lib-ios-openid4vci-swift", condition: .when(traits: ["openid4vci"])),
 				.product(name: "eudi-lib-sdjwt-swift", package: "eudi-lib-sdjwt-swift"),
 				.product(name: "StatiumSwift", package: "eudi-lib-ios-statium-swift"),
+				.product(name: "JOSESwift", package: "JOSESwift"),
 			]
 		),
 		.testTarget(

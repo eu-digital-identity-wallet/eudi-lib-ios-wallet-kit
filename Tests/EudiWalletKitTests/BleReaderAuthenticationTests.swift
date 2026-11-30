@@ -67,6 +67,35 @@ struct BleReaderAuthenticationTests {
 		}
 	}
 
+	#if !openid4vp
+	@Test(arguments: [TrustPolicy.enforce, .warning])
+	func proximityStillValidatesRegistrationCertificate(policy: TrustPolicy) async throws {
+		#if canImport(EudiEtsi1196x2)
+		let trust = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource, wrprcVpTrustPolicy: policy)
+		#else
+		let trust = TrustConfiguration(rootIaca: [], wrprcVpTrustPolicy: policy)
+		#endif
+		let validator = WrpVpRegistrationValidator(trustConfig: trust)
+		let items: CBOR = [
+			"docType": "org.iso.18013.5.1.mDL",
+			"nameSpaces": ["org.iso.18013.5.1": ["family_name": false]],
+			"requestInfo": ["euWrprc": .byteString(Array("invalid-certificate".utf8))]
+		]
+		let docRequest: CBOR = ["itemsRequest": .tagged(.encodedCBORDataItem, .byteString(items.encode()))]
+		let request = try DeviceRequest(cbor: ["version": "1.0", "docRequests": .array([docRequest])])
+		if policy == .enforce {
+			await #expect(throws: WalletError.self) {
+				try await validator.validateDeviceRequestCertificate(wrpac: nil, deviceRequest: request, itemsRequested: [:], documents: [])
+			}
+		} else {
+			let hasRegistration = try await validator.validateDeviceRequestCertificate(wrpac: nil, deviceRequest: request, itemsRequested: [:], documents: [])
+			#expect(hasRegistration)
+			let warnings = await validator.wrpVpWarnings[""] ?? []
+			#expect(warnings.contains { $0.reason == .other })
+		}
+	}
+	#endif
+
 	@Test func unverifiedCertificateCannotBindRegistration() throws {
 		let request = try DeviceRequest(data: Self.request_d411.bytes)
 		let chain = request.docRequests[0].readerCertificates

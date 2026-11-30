@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#if openid4vci
 import Testing
 @testable import EudiWalletKit
 import Foundation
@@ -125,3 +126,4 @@ struct CredentialResponseBoundsTests {
 		}
 	}
 }
+#endif

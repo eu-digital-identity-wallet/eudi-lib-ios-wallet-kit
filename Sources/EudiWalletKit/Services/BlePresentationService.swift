@@ -21,9 +21,10 @@ import MdocSecurity18013
 import MdocDataTransfer18013
 import X509
 import struct WalletStorage.Document
+#if openid4vp
 import struct OpenID4VP.ClaimPath
 import enum OpenID4VP.DCQLClaimValue
-import enum OpenID4VP.Authorization
+#endif
 
 /// Implements proximity attestation presentation with QR to BLE data transfer
 
@@ -242,6 +243,7 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 	/// - Throws: `WalletError` when the certificate is invalid and the trust policy is set to enforce
 	func validateWrpRegistration(deviceRequest: DeviceRequest, userRequestInfo: UserRequestInfo) async throws {
 		guard let wrpRegistrationValidator else { return }
+		#if openid4vp
 		let dcql = try OpenId4VpUtils.makeDcql(itemsRequested: userRequestInfo.itemsRequested)
 		await wrpRegistrationValidator.set(dcqlQueryable: makeDcqlQueryable())
 		// The relying party access certificate is the reader authentication leaf certificate
@@ -258,6 +260,19 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 		case .notGranted(let error):
 			throw WalletError(description: "WRP registration certificate validation failed: \(error.violation)", code: .invalidWrprc)
 		}
+		#else
+		let wrpac = Self.validatedAccessCertificate(from: userRequestInfo.defaultReaderAuthResult)
+		guard try await wrpRegistrationValidator.validateDeviceRequestCertificate(wrpac: wrpac, deviceRequest: deviceRequest,
+			itemsRequested: userRequestInfo.itemsRequested, documents: Array(docs.values)) else {
+			logger.info("No relying party registration certificate present in the device request")
+			return
+		}
+		wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
+		wrpVerifierPolicy = await wrpRegistrationValidator.wrpVpRegistrationPolicy
+		if let wrpVerifierWarnings, !wrpVerifierWarnings.isEmpty {
+			logger.warning("WRP registration policy warnings: \(wrpVerifierWarnings.mapValues { $0.map(\.message) })")
+		}
+		#endif
 	}
 
 	static func validatedAccessCertificate(from result: ReaderAuthenticationResult?) -> Certificate? {
@@ -265,6 +280,7 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 		return try? Certificate(derEncoded: der.bytes)
 	}
 
+	#if openid4vp
 	/// Make a DCQL queryable from the wallet documents of this session, used to resolve the request scope against the registration policy
 	func makeDcqlQueryable() -> DefaultDcqlQueryable {
 		let idsToDocTypes = docs.mapValues { $0.issuerAuth.mso.docType }
@@ -275,6 +291,7 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 		OpenId4VpUtils.makeCborClaimData(from: docs, claimPaths: &claimPaths, claimValues: &claimValues)
 		return DefaultDcqlQueryable(credentials: credentialMap, claimPaths: claimPaths, claimValues: claimValues)
 	}
+	#endif
 
 	public func stop() {
 		bleTranport.stop()

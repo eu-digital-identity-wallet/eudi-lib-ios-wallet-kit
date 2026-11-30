@@ -1,3 +1,4 @@
+#if openid4vp
 import CryptoKit
 
 import Foundation
@@ -82,7 +83,7 @@ struct DcqlQueryTests {
 							"Invalid UTF-8 in resource: \(resourceFileName).\(ext)"
 					])
 			}
-			guard let base64Data = Data(base64URLEncoded: strData.removeWhitespaceAndNewlines())
+			guard let base64Data = Data(base64URLEncoded: strData.filter { !$0.isWhitespace })
 			else {
 				throw NSError(
 					domain: "TestError", code: 3,
@@ -1366,3 +1367,4 @@ struct DcqlQueryTests {
 		#expect(warnings.isEmpty)
 	}
 }
+#endif

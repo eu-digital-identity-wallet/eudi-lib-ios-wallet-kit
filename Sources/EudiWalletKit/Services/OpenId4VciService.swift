@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#if openid4vci
 import Foundation
 import struct os.OSAllocatedUnfairLock
 import OpenID4VCI
@@ -1702,3 +1703,4 @@ public final class OpenId4VCIServiceRegistry: @unchecked Sendable {
 		return await getAllServices().getByIssuerURL(issuerURL)
 	}
 }
+#endif

@@ -1,3 +1,4 @@
+#if openid4vp
 import CryptoKit
 import Foundation
 import MdocDataModel18013
@@ -759,3 +760,4 @@ struct OpenId4VpAuthenticationTests {
         }
     }
 }
+#endif

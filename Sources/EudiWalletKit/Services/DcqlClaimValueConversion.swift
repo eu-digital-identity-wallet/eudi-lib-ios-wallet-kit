@@ -14,6 +14,7 @@
  limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import OpenID4VP
 import SwiftCBOR
@@ -76,3 +77,4 @@ enum DcqlClaimValueConversion {
     }
   }
 }
+#endif

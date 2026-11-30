@@ -1,3 +1,4 @@
+#if openid4vci
 import Testing
 @testable import EudiWalletKit
 
@@ -15,3 +16,4 @@ struct AuthorizationResponseStateTests {
         }
     }
 }
+#endif
