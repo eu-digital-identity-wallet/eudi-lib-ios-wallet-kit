@@ -104,13 +104,7 @@ public final class BlePresentationService: @unchecked Sendable, PresentationServ
 	///
 	/// ``qrCodePayload`` is set to QR code data corresponding to the device engagement.
 	public func performDeviceEngagement(secureArea: any SecureArea, keyOptions: KeyOptions, rfus: [String]? = nil) async throws {
-		if unlockData == nil {
-			unlockData = [String: Data]()
-			for (id, key) in privateKeyObjects {
-				let ud = try await key.secureArea.unlockKey(id: id)
-				if let ud { unlockData[id] = ud }
-			}
-		}
+		if unlockData == nil { unlockData = [:] }
 
 		guard !isInErrorState else {
 			logger.info("Current status is \(status)")
@@ -375,6 +369,8 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 			let userRequestInfo = try await withCheckedThrowingContinuation { c in
 				continuationRequest = c
 			}
+			// The user authenticates before the wallet shows the request.
+			try await unlockKeys(docTypes: Set(userRequestInfo.itemsRequested.keys))
 			TransactionLogUtils.withRequest(deviceRequest.map { TransactionLogUtils.parseRequestedClaims($0) } ?? TransactionLogUtils.parseCborClaims(userRequestInfo.itemsRequested), policy: wrpVerifierPolicy,
 				name: userRequestInfo.defaultReaderAuthResult?.legalName ?? userRequestInfo.defaultReaderAuthResult?.certificateIssuer,
 				transactionLog: &transactionLog)
@@ -392,6 +388,14 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 			return try await dpo.secureArea.unlockKey(id: id)
 		}
 		return nil
+	}
+
+	/// Unlock the keys of the documents that have one of the given document types. Each request unlocks the keys again.
+	func unlockKeys(docTypes: Set<String>) async throws {
+		unlockData = [:]
+		for (id, document) in docs.sorted(by: { $0.key < $1.key }) where docTypes.contains(document.issuerAuth.mso.docType) {
+			unlockData[id] = try await unlockKey(id: id)
+		}
 	}
 	/// Send response via BLE
 	///
