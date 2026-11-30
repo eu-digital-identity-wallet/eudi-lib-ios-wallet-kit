@@ -287,7 +287,7 @@ extension JSON {
 		case .number:
 			if name == "sex", let isex = Int(stringValue), isex >= 0, isex <= 2 {
 				let locSexValue = NSLocalizedString(isex == 1 ? "male" : "female", comment: "")
-				return (.string(locSexValue), locSexValue)
+				return (.integer(UInt64(intValue)), locSexValue)
 			}
 			if name == JWTClaimNames.issuedAt || name == JWTClaimNames.expirationTime {
 				let date = Date(timeIntervalSince1970: TimeInterval(intValue))
@@ -299,13 +299,9 @@ extension JSON {
 			if isBase64ByteClaim(name: name, value: stringValue, valueType: valueType), let d = decodeBase64ByteClaim(stringValue) {
 				return (.bytes(d.bytes), "\(d.count) bytes")
 			}
-			if name == "sex", let isex = Int(stringValue), isex >= 0, isex <= 2 {
-				let locSexValue = NSLocalizedString(isex == 1 ? "male" : "female", comment: "")
-				return (.string(locSexValue), locSexValue)
-			}
 			return (.string(stringValue), stringValue)
 		case .bool: return (.boolean(boolValue), boolValue ? "Y" : "N")
-		case .array: return (.array, stringValue)
+		case .array: return (.array, "")
 		case .dictionary:	return (.dictionary, stringValue)
 		case .null:	return nil
 		case .unknown: return nil
@@ -375,7 +371,7 @@ extension JSON {
 					a.append(di)
 				}
 			}
-			return (a, type == .array ? "\(a.map(\.stringValue).joined(separator: ","))" : "{\(a.map { "\($0.name): \($0.stringValue)" }.joined(separator: ","))}")
+			return (a, type == .array ? "" : "{\(a.map { "\($0.name): \($0.stringValue)" }.joined(separator: ","))}")
 		default: return nil
 		}
 	}
@@ -698,4 +694,9 @@ extension RegistrationCertificatePolicy {
 	  )
 	}
 
+}
+
+/// Use the algorithms advertised for the proof that will be sent.
+func resolveProofSigningAlgorithms(proofTypesSupported: [String: ProofTypeSupportedMeta], useAttestation: Bool) -> [String] {
+	proofTypesSupported[useAttestation ? "attestation" : "jwt"]?.algorithms ?? []
 }

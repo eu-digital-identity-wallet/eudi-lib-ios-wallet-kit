@@ -112,7 +112,15 @@ public actor OpenId4VciService {
 			throw WalletError(description: "No valid signing algorithms found in credential metadata: \(algSupported)", code: .unsupportedAlgorithm)
 		}
 		// Find a compatible signing algorithm that both the secure area and credential issuer support
-		let selectedAlgorithm = try findCompatibleSigningAlgorithm(algSupported: algTypes)
+		let permitsPlainJwtFallback = config.allowPlainJwtProof && configuration.supportsPlainJwtProof
+			&& !configuration.supportsJwtProofTypeWithAttestation
+		let jwtAlgorithms = Set(configuration.jwtProofSigningAlgValuesSupported ?? [])
+		let secureAreaAlgorithms = type(of: issueReq.secureArea).supportedEcCurves.compactMap { Self.mapToJWSAlgorithmType($0.defaultSigningAlgorithm) }
+		let sharedTypes = algTypes.filter { jwtAlgorithms.contains($0.rawValue) && secureAreaAlgorithms.contains($0) }
+
+		// Prefer a shared algorithm so a retry can reuse the attested keys.
+		let sharedAlgorithm = permitsPlainJwtFallback ? try? findCompatibleSigningAlgorithm(algSupported: sharedTypes) : nil
+		let selectedAlgorithm = try sharedAlgorithm ?? findCompatibleSigningAlgorithm(algSupported: algTypes)
 		guard let algType = Self.mapToJWSAlgorithmType(selectedAlgorithm) else {
 			throw WalletError(description: "Unsupported secure area signing algorithm: \(selectedAlgorithm)", code: .unsupportedAlgorithm)
 		}
@@ -125,8 +133,7 @@ public actor OpenId4VciService {
 		} else {
 			signingKeys = []
 		}
-		let canFallbackToPlainJwt = config.allowPlainJwtProof && configuration.supportsPlainJwtProof
-			&& !configuration.supportsJwtProofTypeWithAttestation
+		let canFallbackToPlainJwt = permitsPlainJwtFallback && jwtAlgorithms.contains(algType.rawValue)
 		let fallbackKeys = try canFallbackToPlainJwt ? publicKeys.enumerated().map {
 			try createBindingKey($0.element, secureAreaSigningAlg: selectedAlgorithm, unlockData: unlockData, index: $0.offset, funcKeyAttestationJWT: nil, clientId: clientId)
 		} : []
@@ -135,11 +142,15 @@ public actor OpenId4VciService {
 				return try await self.getKeyAttestationJWT(publicKeys, signingKeys: signingKeys, nonce: nonce)
 			} catch {
 				try Task.checkCancellation()
-				let isAuthenticationCancellation = (error as? LAError).map {
-					[LAError.Code.userCancel, .appCancel, .systemCancel].contains($0.code)
-				} ?? false
+				let isAuthenticationCancellation = (error as? LAError).map {
+
+					[LAError.Code.userCancel, .appCancel, .systemCancel].contains($0.code)
+
+				} ?? false
+
 				guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
-					!isAuthenticationCancellation, !fallbackKeys.isEmpty else { throw error }
+					!isAuthenticationCancellation, !fallbackKeys.isEmpty else { throw error }
+
 				// Only this callback can signal a retry: no credential request has been sent yet.
 				throw PlainJwtProofFallback(bindingKeys: fallbackKeys)
 			}
@@ -463,7 +474,7 @@ public actor OpenId4VciService {
 		return try Issuer(authorizationServerMetadata: authorizationServerMetadata, issuerMetadata: issuerMetadata, config: vciConfig, dpopConstructor: dpopConstructor, session: networking)
 	}
 
-	func authorizeOffer(offerUri: String, docTypeModels: [OfferedDocModel], txCodeValue: String?, authorized: AuthorizedRequest?, forceRefreshToken: Bool, backgroundOnly: Bool = false) async throws -> (AuthorizeRequestOutcome, Issuer, [CredentialConfiguration], [String: [RegistrationPolicyViolation]]?) {
+	func authorizeOffer(offerUri: String, docTypeModels: [OfferedDocModel], txCodeValue: String?, authorized: AuthorizedRequest?, forceRefreshToken: Bool, backgroundOnly: Bool = false,  additionalAuthorizationParameters: [String: String]) async throws -> (AuthorizeRequestOutcome, Issuer, [CredentialConfiguration], [String: [RegistrationPolicyViolation]]?) {
 		guard let offer = Self.credentialOfferCache[offerUri] else {
 			throw WalletError(description: "offerUri \(offerUri) not resolved. resolveOfferDocTypes must be called first", code: .internalError)
 		}
@@ -495,7 +506,11 @@ public actor OpenId4VciService {
 			let authorized = try await issuer.authorizeWithPreAuthorizationCode(credentialOffer: offer, authorizationCode: authCode, client: vciConfig.client, transactionCode: txCodeValue)
 			authorizedOutcome = .authorized(authorized)
 		} else if !backgroundOnly {
-			authorizedOutcome = try await authorizeRequestWithAuthCodeUseCase(issuer: issuer, offer: offer)
+			authorizedOutcome = try await authorizeRequestWithAuthCodeUseCase(
+				issuer: issuer,
+				offer: offer,
+				additionalAuthorizationParameters: additionalAuthorizationParameters
+			)
 		} else {
 			throw WalletError(description: "Offer requires user interaction for authorization, but backgroundOnly is set to true, forced refresh token is \(forceRefreshToken).", code: .authorizationFailed)
 		}
@@ -564,8 +579,9 @@ public actor OpenId4VciService {
 	///   - credentialOptions: Credential options specifying batch size and credential policy. If nil, defaults from the configuration are used.
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
 	///   - promptMessage: Prompt message for biometric authentication (optional)
+	///   - additionalAuthorizationParameters: custom OAuth/OpenID authorization request parameters to be included in the Authorization Request or Pushed Authorization Request (PAR) (optional)
 	/// - Returns: Array of issued documents. They are saved in storage.
-	@discardableResult func reissueDocument(documentId: WalletStorage.Document.ID, docMetadata: DocMetadata, authorized: AuthorizedRequest? = nil, credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false) async throws -> [WalletStorage.Document] {
+	@discardableResult func reissueDocument(documentId: WalletStorage.Document.ID, docMetadata: DocMetadata, authorized: AuthorizedRequest? = nil, credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
 		let (credentialConfigurations, offer) = try await buildCredentialOffer(for: [.identifier(docMetadata.configurationIdentifier)])
 		let credentialConfiguration = credentialConfigurations.first!
 		let offerUri = UUID().uuidString
@@ -574,7 +590,18 @@ public actor OpenId4VciService {
 		// Background retries for the same stored document update one transaction, and interactive calls create separate transactions.
 		let transactionId = backgroundOnly ? "background-reissuance:" + documentId : UUID().uuidString
 		let reissueAction: (Bool) async throws -> [WalletStorage.Document] = { forceRefreshToken in
-			return try await self.issueDocumentsByOfferUrl(offerUri: offerUri, docTypes: docTypes, authorized: authorized, forceRefreshToken: forceRefreshToken, documentId: documentId, txCodeValue: nil, promptMessage: promptMessage, backgroundOnly: backgroundOnly, issuanceTransactionIds: [transactionId]).documents
+			return try await self.issueDocumentsByOfferUrl(
+				offerUri: offerUri,
+				docTypes: docTypes,
+				authorized: authorized,
+				forceRefreshToken: forceRefreshToken,
+				documentId: documentId,
+				txCodeValue: nil,
+				promptMessage: promptMessage,
+				backgroundOnly: backgroundOnly,
+				issuanceTransactionIds: [transactionId],
+				additionalAuthorizationParameters: additionalAuthorizationParameters
+			).documents
 		}
 		do {
 			return try await reissueAction(false)
@@ -596,15 +623,20 @@ public actor OpenId4VciService {
 	///   - credentialOptions: Credential options specifying batch size and credential policy. If nil, defaults are fetched from issuer metadata.
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
 	///   - promptMessage: Prompt message for biometric authentication (optional)
+	///   - additionalAuthorizationParameters: custom OAuth/OpenID authorization request parameters to be included in the Authorization Request or Pushed Authorization Request (PAR) (optional)
 	/// - Returns: Array of issued documents. They are saved in storage.
 	@available(*, deprecated, message: "Use issueDocuments(configuration:, promptMessage:)")
-	@discardableResult public func issueDocuments(docTypeIdentifiers: [DocTypeIdentifier], credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil) async throws -> [WalletStorage.Document] {
+	@discardableResult public func issueDocuments(docTypeIdentifiers: [DocTypeIdentifier], credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
 		
 		let configuration: [DocumentIssuanceConfiguration] = docTypeIdentifiers.map {
 			.init(docTypeIdentifier: $0, credentialOptions: credentialOptions, keyOptions: keyOptions)
 		}
 		
-		return try await issueDocuments(configuration: configuration, promptMessage: promptMessage)
+		return try await issueDocuments(
+			configuration: configuration,
+			promptMessage: promptMessage,
+			additionalAuthorizationParameters: additionalAuthorizationParameters
+		)
 	}
 	
 
@@ -614,25 +646,34 @@ public actor OpenId4VciService {
 	/// - Parameters:
 	///   - configuration: Per issuance document configuration defining ``DocTypeIdentifier``, CredentialOptions and KeyOptions
 	///   - promptMessage: Prompt message for biometric authentication (optional)
+	///   - additionalAuthorizationParameters: custom OAuth/OpenID authorization request parameters to be included in the Authorization Request or Pushed Authorization Request (PAR) (optional)
 	/// - Returns: Array of issued documents. They are saved in storage.
-	@discardableResult public func issueDocuments(configuration: [DocumentIssuanceConfiguration], promptMessage: String? = nil) async throws -> [WalletStorage.Document] {
-		try await issueDocumentsWithResults(configuration: configuration, promptMessage: promptMessage).documents
+	@discardableResult public func issueDocuments(configuration: [DocumentIssuanceConfiguration], promptMessage: String? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
+		try await issueDocumentsWithResults(
+			configuration: configuration,
+			promptMessage: promptMessage,
+			additionalAuthorizationParameters: additionalAuthorizationParameters
+		).documents
 	}
 	
 	/// Issues documents and reports individual failures alongside stored successes.
 	/// Throws the original error when every document fails, or setup/authorization fails.
 	@available(*, deprecated, message: "Use issueDocumentsWithResults(configuration:, promptMessage:)")
-	public func issueDocumentsWithResults(docTypeIdentifiers: [DocTypeIdentifier], credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil) async throws -> DocumentIssuanceResult {
+	public func issueDocumentsWithResults(docTypeIdentifiers: [DocTypeIdentifier], credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> DocumentIssuanceResult {
 		let configuration: [DocumentIssuanceConfiguration] = docTypeIdentifiers.map {
 			.init(docTypeIdentifier: $0, credentialOptions: credentialOptions, keyOptions: keyOptions)
 		}
 		
-		return try await issueDocumentsWithResults(configuration: configuration, promptMessage: promptMessage)
+		return try await issueDocumentsWithResults(
+			configuration: configuration,
+			promptMessage: promptMessage,
+			additionalAuthorizationParameters: additionalAuthorizationParameters
+		)
 	}
 
 	/// Issues documents and reports individual failures alongside stored successes.
 	/// Throws the original error when every document fails, or setup/authorization fails.
-	public func issueDocumentsWithResults(configuration: [DocumentIssuanceConfiguration], promptMessage: String? = nil) async throws -> DocumentIssuanceResult {
+	public func issueDocumentsWithResults(configuration: [DocumentIssuanceConfiguration], promptMessage: String? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> DocumentIssuanceResult {
 		if configuration.isEmpty { return DocumentIssuanceResult(documents: [], failures: []) }
 		let (credentialConfigurations, offer) = try await buildCredentialOffer(
 			for: configuration.map { $0.docTypeIdentifier
@@ -650,7 +691,15 @@ public actor OpenId4VciService {
 			)
 		}
 		// Delegate to issueDocumentsByOfferUrl
-		return try await issueDocumentsByOfferUrl(offerUri: offerUri, docTypes: docTypes, authorized: nil, documentId: nil,  txCodeValue: nil, promptMessage: promptMessage)
+		return try await issueDocumentsByOfferUrl(
+			offerUri: offerUri,
+			docTypes: docTypes,
+			authorized: nil,
+			documentId: nil,
+			txCodeValue: nil,
+			promptMessage: promptMessage,
+			additionalAuthorizationParameters: additionalAuthorizationParameters
+		)
 	}
 
 	/// Issue documents by offer URI.
@@ -660,8 +709,9 @@ public actor OpenId4VciService {
 	///   - txCodeValue: Transaction code given to user (if available)
 	///   - promptMessage: prompt message for biometric authentication (optional)
 	///   - issuanceTransactionIds: Stable log IDs per offered document, shared across retries. When omitted, each attempt uses its document IDs.
+	///   - additionalAuthorizationParameters: custom OAuth/OpenID authorization request parameters to be included in the Authorization Request or Pushed Authorization Request (PAR) (optional)
 	/// - Returns: Array of issued and stored documents
-	func issueDocumentsByOfferUrl(offerUri: String, docTypes: [OfferedDocModel], authorized: AuthorizedRequest?, forceRefreshToken: Bool = false, documentId: String?, txCodeValue: String? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false, issuanceTransactionIds: [String]? = nil) async throws -> DocumentIssuanceResult {
+	func issueDocumentsByOfferUrl(offerUri: String, docTypes: [OfferedDocModel], authorized: AuthorizedRequest?, forceRefreshToken: Bool = false, documentId: String?, txCodeValue: String? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false, issuanceTransactionIds: [String]? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> DocumentIssuanceResult {
 		if let issuanceTransactionIds, issuanceTransactionIds.count != docTypes.count {
 			throw WalletError(description: "Expected one issuance transaction ID per offered document", code: .internalError)
 		}
@@ -689,7 +739,15 @@ public actor OpenId4VciService {
 				openId4VCIServices.append(svc)
 			}
 			let authService = openId4VCIServices.first!
-			let (auth, issuer, credentialInfos, wrpVciWarnings) = try await authService.authorizeOffer(offerUri: offerUri, docTypeModels: docTypes, txCodeValue: txCodeValue, authorized: authorized, forceRefreshToken: forceRefreshToken, backgroundOnly: backgroundOnly)
+			let (auth, issuer, credentialInfos, wrpVciWarnings) = try await authService.authorizeOffer(
+				offerUri: offerUri,
+				docTypeModels: docTypes,
+				txCodeValue: txCodeValue,
+				authorized: authorized,
+				forceRefreshToken: forceRefreshToken,
+				backgroundOnly: backgroundOnly,
+				additionalAuthorizationParameters: additionalAuthorizationParameters ?? [:]
+			)
 			wrpIssuerWarnings = wrpVciWarnings
 			wrpIssuerPolicy = await authService.wrpIssuerPolicy
 			let clientId = await issuer.config.client.id
@@ -739,12 +797,68 @@ public actor OpenId4VciService {
 			logger.info("msoMdoc with scope \(String(describing: msoMdocConf.scope)), cryptographic suites: \(msoMdocConf.credentialSigningAlgValuesSupported)")
 			let proofTypesSupported = msoMdocConf.proofTypesSupported ?? [:]
 			let (jwtProofType, _, _, supportsAttestationProofType, supportsJwtProofTypeWithAttestation) = resolveProofTypeAttestationSupport(proofTypesSupported: proofTypesSupported)
-			return CredentialConfiguration(configurationIdentifier: credential.key, credentialIssuerIdentifier: credentialIssuerIdentifier, docType: msoMdocConf.docType, vct: nil, scope: msoMdocConf.scope, supportsAttestationProofType: supportsAttestationProofType, supportsJwtProofTypeWithAttestation: supportsJwtProofTypeWithAttestation, supportsPlainJwtProof: jwtProofType != nil && !supportsJwtProofTypeWithAttestation, credentialSigningAlgValuesSupported: jwtProofType?.algorithms ?? [], dpopSigningAlgValuesSupported: dpopSigningAlgValuesSupported, clientAttestationPopSigningAlgValuesSupported: clientAttestationPopSigningAlgValuesSupported, issuerDisplay: issuerDisplay.map(\.displayMetadata), display: msoMdocConf.credentialMetadata?.display.map(\.displayMetadata) ?? [], claims: msoMdocConf.credentialMetadata?.claims ?? [], credentialMetadata: msoMdocConf.credentialMetadata, format: .cbor, defaultCredentialOptions: try resolveCredentialOptions(batchCredentialIssuance: batchCredentialIssuance, credentialReusePolicy: msoMdocConf.credentialMetadata?.credentialReusePolicy))
+			let supportsPlainJwtProof = jwtProofType != nil && !supportsJwtProofTypeWithAttestation
+			let useAttestation = config.keyAttestationsConfig != nil && supportsAttestationProofType
+			let signingAlgorithms = resolveProofSigningAlgorithms(proofTypesSupported: proofTypesSupported, useAttestation: useAttestation)
+			let credentialMetadata = msoMdocConf.credentialMetadata
+			let issuerDisplayMetadata = issuerDisplay.map(\.displayMetadata)
+			let displayMetadata = credentialMetadata?.display.map(\.displayMetadata) ?? []
+			let claims = credentialMetadata?.claims ?? []
+			let defaultCredentialOptions = try resolveCredentialOptions(
+				batchCredentialIssuance: batchCredentialIssuance,
+				credentialReusePolicy: credentialMetadata?.credentialReusePolicy)
+			return CredentialConfiguration(
+				configurationIdentifier: credential.key,
+				credentialIssuerIdentifier: credentialIssuerIdentifier,
+				docType: msoMdocConf.docType,
+				vct: nil,
+				scope: msoMdocConf.scope,
+				supportsAttestationProofType: supportsAttestationProofType,
+				supportsJwtProofTypeWithAttestation: supportsJwtProofTypeWithAttestation,
+				supportsPlainJwtProof: supportsPlainJwtProof,
+				credentialSigningAlgValuesSupported: signingAlgorithms,
+				jwtProofSigningAlgValuesSupported: jwtProofType?.algorithms,
+				dpopSigningAlgValuesSupported: dpopSigningAlgValuesSupported,
+				clientAttestationPopSigningAlgValuesSupported: clientAttestationPopSigningAlgValuesSupported,
+				issuerDisplay: issuerDisplayMetadata,
+				display: displayMetadata,
+				claims: claims,
+				credentialMetadata: credentialMetadata,
+				format: .cbor,
+				defaultCredentialOptions: defaultCredentialOptions)
 		} else if case let credentials = credentialsSupported.filter({ if case .sdJwtVc(let sdJwtVc) = $0.value, vct != nil || identifier != nil, sdJwtVc.vct == vct || vct == nil, $0.key.value == identifier || identifier == nil { true } else { false } }), let credential = credentials.first(where: { !$0.key.value.hasSuffix("_deferred")}) ?? credentials.first, case let .sdJwtVc(sdJwtVc) = credential.value {
 			logger.info("sdJwtVc with vct \(sdJwtVc.vct ?? ""), identifier: \(credential.key.value), cryptographic suites: \(sdJwtVc.credentialSigningAlgValuesSupported)")
 			let proofTypesSupported = sdJwtVc.proofTypesSupported ?? [:]
 			let (jwtProofType, _, _, supportsAttestationProofType, supportsJwtProofTypeWithAttestation) = resolveProofTypeAttestationSupport(proofTypesSupported: proofTypesSupported)
-			return CredentialConfiguration(configurationIdentifier: credential.key, credentialIssuerIdentifier: credentialIssuerIdentifier, docType: nil, vct: sdJwtVc.vct, scope: sdJwtVc.scope,  supportsAttestationProofType: supportsAttestationProofType, supportsJwtProofTypeWithAttestation: supportsJwtProofTypeWithAttestation, supportsPlainJwtProof: jwtProofType != nil && !supportsJwtProofTypeWithAttestation, credentialSigningAlgValuesSupported: jwtProofType?.algorithms ?? [], dpopSigningAlgValuesSupported: dpopSigningAlgValuesSupported, clientAttestationPopSigningAlgValuesSupported: clientAttestationPopSigningAlgValuesSupported, issuerDisplay: issuerDisplay.map(\.displayMetadata), display: sdJwtVc.credentialMetadata?.display.map(\.displayMetadata) ?? [], claims: sdJwtVc.credentialMetadata?.claims ?? [], credentialMetadata: sdJwtVc.credentialMetadata, format: .sdjwt, defaultCredentialOptions: try resolveCredentialOptions(batchCredentialIssuance: batchCredentialIssuance, credentialReusePolicy: sdJwtVc.credentialMetadata?.credentialReusePolicy))
+			let supportsPlainJwtProof = jwtProofType != nil && !supportsJwtProofTypeWithAttestation
+			let useAttestation = config.keyAttestationsConfig != nil && supportsAttestationProofType
+			let signingAlgorithms = resolveProofSigningAlgorithms(proofTypesSupported: proofTypesSupported, useAttestation: useAttestation)
+			let credentialMetadata = sdJwtVc.credentialMetadata
+			let issuerDisplayMetadata = issuerDisplay.map(\.displayMetadata)
+			let displayMetadata = credentialMetadata?.display.map(\.displayMetadata) ?? []
+			let claims = credentialMetadata?.claims ?? []
+			let defaultCredentialOptions = try resolveCredentialOptions(
+				batchCredentialIssuance: batchCredentialIssuance,
+				credentialReusePolicy: credentialMetadata?.credentialReusePolicy)
+			return CredentialConfiguration(
+				configurationIdentifier: credential.key,
+				credentialIssuerIdentifier: credentialIssuerIdentifier,
+				docType: nil,
+				vct: sdJwtVc.vct,
+				scope: sdJwtVc.scope,
+				supportsAttestationProofType: supportsAttestationProofType,
+				supportsJwtProofTypeWithAttestation: supportsJwtProofTypeWithAttestation,
+				supportsPlainJwtProof: supportsPlainJwtProof,
+				credentialSigningAlgValuesSupported: signingAlgorithms,
+				jwtProofSigningAlgValuesSupported: jwtProofType?.algorithms,
+				dpopSigningAlgValuesSupported: dpopSigningAlgValuesSupported,
+				clientAttestationPopSigningAlgValuesSupported: clientAttestationPopSigningAlgValuesSupported,
+				issuerDisplay: issuerDisplayMetadata,
+				display: displayMetadata,
+				claims: claims,
+				credentialMetadata: credentialMetadata,
+				format: .sdjwt,
+				defaultCredentialOptions: defaultCredentialOptions)
 		}
 		let requestedParams = [docType.map { "docType: \($0)" }, vct.map { "vct: \($0)" }, identifier.map { "identifier: \($0)" }].compactMap { $0 }.joined(separator: ", ")
 		logger.error("No credential configuration found with \(requestedParams). Available credential identifiers: \(credentialsSupported.keys.map(\.value).joined(separator: ", "))")
@@ -803,13 +917,16 @@ public actor OpenId4VciService {
 		return credentialInfos
 	}
 
-	private func authorizeRequestWithAuthCodeUseCase(issuer: Issuer, offer: CredentialOffer) async throws -> AuthorizeRequestOutcome {
+	private func authorizeRequestWithAuthCodeUseCase(issuer: Issuer, offer: CredentialOffer, additionalAuthorizationParameters: [String: String]) async throws -> AuthorizeRequestOutcome {
 		let pushedAuthorizationRequestEndpoint = if case let .oidc(metaData) = offer.authorizationServerMetadata, let endpoint = metaData.pushedAuthorizationRequestEndpoint { endpoint } else if case let .oauth(metaData) = offer.authorizationServerMetadata, let endpoint = metaData.pushedAuthorizationRequestEndpoint { endpoint } else { "" }
 		if config.parUsage.required && pushedAuthorizationRequestEndpoint.isEmpty {
 			logger.info("PAR not supported, Pushed Authorization Request Endpoint is nil")
 		}
 		logger.info("--> [AUTHORIZATION] Placing Request to AS server's endpoint \(pushedAuthorizationRequestEndpoint)")
-		let parPlaced = try await issuer.prepareAuthorizationRequest(credentialOffer: offer)
+		let parPlaced = try await issuer.prepareAuthorizationRequest(
+			credentialOffer: offer,
+			additionalAuthorizationParameters: additionalAuthorizationParameters
+		)
 
 		self.authRequested = parPlaced
 		logger.info("--> [AUTHORIZATION] Placed Request. Authorization code URL is: \(parPlaced.authorizationCodeURL)")
@@ -834,8 +951,7 @@ public actor OpenId4VciService {
 	private func handleAuthorizationCode(issuer: Issuer, offer: CredentialOffer, request: AuthorizationRequested, authorizationCode: String, serverState: String?, iss: String?) async throws -> AuthorizedRequest {
 		let typedAuthorizationCode = try AuthorizationCode(value: authorizationCode)
 		let authorized = try await issuer.authorizeWithAuthorizationCode(serverState: try Self.authorizationResponseState(serverState), request: request, authorizationCode: typedAuthorizationCode, authorizationDetailsInTokenRequest: .doNotInclude, grant: try offer.grants ?? .authorizationCode(try Grants.AuthorizationCode(authorizationServer: nil)), issuerFromRedirect: iss.flatMap(URL.init(string:)))
-		let at = authorized.accessToken
-		logger.info("--> [AUTHORIZATION] Authorization code exchanged with access token : \(at)")
+		logger.info("--> [AUTHORIZATION] Authorization code exchanged for access token")
 		_ = authorized.accessToken.isExpired(issued: authorized.timeStamp, at: Date().timeIntervalSinceReferenceDate)
 		return authorized
 	}
@@ -912,12 +1028,10 @@ public actor OpenId4VciService {
 
 	static func handleCredentialResponse(credentials: [Credential], publicKeys: [Data], configuration: CredentialConfiguration, authorized: AuthorizedRequest, notificationId: String?, logger: Logger) async throws -> IssuanceOutcome {
 		let toData: (String) -> Data = { str in
-			logger.notice(configuration.format == .cbor ? "Base64URL mdoc data:\n\(str)" : "sd-jwt credential data:\n\(str)")
 			if configuration.format == .cbor { return Data(base64URLEncoded: str) ?? Data() } else { return str.data(using: .utf8) ?? Data() }
 		}
 		let issued: [String] = try credentials.flatMap { credential in
 		if case let .string(str) = credential  {
-			logger.notice("Issued credential data:\n\(str)")
 			return [str]
 		} else if case let .json(json) = credential, json.type == .array, json.first != nil {
 			let compactParser = CompactParser()
@@ -930,6 +1044,7 @@ public actor OpenId4VciService {
 			throw WalletError(description: "Invalid credential", code: .issuanceRequestFailed)
 		} }
 		let credData: [(Data, Data)] = try issued.enumerated().map { index, str in (toData(str), try bindingKey(publicKeys, at: index)) }
+		logger.notice("Credential response processed")
 		return .issued(credData, configuration, authorized, notificationId: notificationId)
 	}
 
@@ -1114,7 +1229,7 @@ public actor OpenId4VciService {
 			self.logger.info("Dynamic issuance url: \(redirectURL)")
 			return .presentation_request(redirectURL)
 		} else if let code = redirectURL.getQueryStringParameter("code") {
-			self.logger.info("Authorization code: \(code)")
+			self.logger.info("Authorization code received")
 			let state = redirectURL.getQueryStringParameter("state")
 			let iss = redirectURL.getQueryStringParameter("iss")
 			return .code(code, state: state, iss: iss)
