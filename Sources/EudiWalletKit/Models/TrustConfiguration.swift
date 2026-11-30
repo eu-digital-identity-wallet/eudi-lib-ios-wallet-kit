@@ -48,20 +48,20 @@ public struct TrustConfiguration: Sendable {
 	public let clockSkew: TimeInterval
 
 #if canImport(EudiEtsi1196x2)
-	/// Trust manager for issuer (document-signer) certificates. Falls back to the `default`
-	/// doc-type mappings only when the trust source does not already define its own.
-	/// When a `fallbackTrustSource` is supplied it is consulted for doc types this manager
-	/// has no validation context for.
-	var issuerTrustManager: EtsiTrustManager
 	/// Trust manager for reader/relying-party access certificates. Uses the WRPAC verification context.
 	let accessTrustManager: EtsiTrustManager
 	/// Trust manager for reader/relying-party registration certificates. Uses the WRPRC verification context.
 	let registrationTrustManager: EtsiTrustManager
-	private let statusTrustManagers: StatusTrustManagerCache
+	private let trustContextValidators: TrustContextValidatorCache
+
+	/// Reuses a fixed-context validator for the document type, including fallback mappings.
+	func issuerTrustManager(for docType: String) -> TrustContextValidator {
+		trustContextValidators.issuerValidator(for: docType)
+	}
 
 	/// Reuses a fixed-context validator for the lifetime of this configuration and its copies.
-	func statusTrustManager(for owner: StatusListOwner?) -> StatusTrustManager {
-		statusTrustManagers.manager(for: owner)
+	func statusTrustManager(for owner: StatusListOwner?) -> TrustContextValidator {
+		trustContextValidators.statusValidator(for: owner)
 	}
 
 	public init(
@@ -84,18 +84,11 @@ public struct TrustConfiguration: Sendable {
 		self.wrprcVpTrustPolicy = wrprcVpTrustPolicy
 		self.wrprcVciTrustPolicy = wrprcVciTrustPolicy
 		self.clockSkew = clockSkew
-		statusTrustManagers = StatusTrustManagerCache(source: trustSource, fallback: fallbackTrustSource)
-		let issuerSource = trustSource.contextTypeMappings == nil ? trustSource.withContextTypeMappings(.default) : trustSource
-		let fallbackTrustManager: EtsiTrustManager?
-		if let fts = fallbackTrustSource {
-			let fallbackTrustSource1 = fts.contextTypeMappings == nil ? fts.withContextTypeMappings(.default) : fts
-			fallbackTrustManager = EtsiTrustManager(source: fallbackTrustSource1)
-		} else { fallbackTrustManager = nil }
-		let primaryMappings = issuerSource.contextTypeMappings ?? [:]
+		trustContextValidators = TrustContextValidatorCache(source: trustSource, fallback: fallbackTrustSource)
+		let primaryMappings = trustSource.contextTypeMappings ?? .default
 		let fallbackMappings = fallbackTrustSource.map { $0.contextTypeMappings ?? .default } ?? [:]
 		pidAttestationTypes = Set(primaryMappings.keys.filter { primaryMappings[$0] == .pid })
 			.union(fallbackMappings.keys.filter { primaryMappings[$0] == nil && fallbackMappings[$0] == .pid })
-		issuerTrustManager = EtsiTrustManager(source: issuerSource, fallback: fallbackTrustManager)
 		accessTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrpac.verificationContext)
 		registrationTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrprc.verificationContext)
 	}
@@ -111,7 +104,11 @@ public struct TrustConfiguration: Sendable {
 	}
 #else
 	/// Trust manager for issuer (document-signer) certificates backed by platform `SecTrust`.
-	var issuerTrustManager: SecTrustSource
+	private let issuerTrustManager: SecTrustSource
+
+	func issuerTrustManager(for docType: String) -> SecTrustSource {
+		issuerTrustManager
+	}
 	/// Trust manager for reader/relying-party access certificates backed by platform `SecTrust`.
 	let accessTrustManager: SecTrustSource
 	/// Status signers use the configured anchors without the mdoc reader certificate profile.

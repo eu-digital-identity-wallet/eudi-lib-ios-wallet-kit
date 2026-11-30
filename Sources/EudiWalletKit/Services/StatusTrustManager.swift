@@ -21,7 +21,7 @@ import MdocSecurity18013
 import os
 
 /// Configuration-owned storage, bounded by context pairs rather than arbitrary document types.
-final class StatusTrustManagerCache: Sendable {
+final class TrustContextValidatorCache: Sendable {
     private struct Contexts: Hashable {
         let primary: EtsiContextType?
         let fallback: EtsiContextType?
@@ -29,25 +29,32 @@ final class StatusTrustManagerCache: Sendable {
 
     private let source: TrustSource
     private let fallback: TrustSource?
-    private let managers = OSAllocatedUnfairLock(initialState: [Contexts: StatusTrustManager]())
+    private let managers = OSAllocatedUnfairLock(initialState: [Contexts: TrustContextValidator]())
 
     init(source: TrustSource, fallback: TrustSource?) {
         self.source = source
         self.fallback = fallback
     }
 
-    func manager(for owner: StatusListOwner?) -> StatusTrustManager {
-        func context(for source: TrustSource) -> EtsiContextType? {
+    func issuerValidator(for docType: String) -> TrustContextValidator {
+        validator { ($0.contextTypeMappings ?? .default)[docType] }
+    }
+
+    func statusValidator(for owner: StatusListOwner?) -> TrustContextValidator {
+        validator { source in
             switch owner {
             case .credential(let docType): (source.contextTypeMappings ?? .default)[docType]?.statusContext
             case .registrationCertificate: .wrprcStatus
             case nil: nil
             }
         }
-        let contexts = Contexts(primary: context(for: source), fallback: fallback.flatMap { context(for: $0) })
+    }
+
+    private func validator(context: (TrustSource) -> EtsiContextType?) -> TrustContextValidator {
+        let contexts = Contexts(primary: context(source), fallback: fallback.flatMap(context))
         return managers.withLock { managers in
             if let manager = managers[contexts] { return manager }
-            let manager = StatusTrustManager(source: source, context: contexts.primary,
+            let manager = TrustContextValidator(source: source, context: contexts.primary,
                 fallback: fallback, fallbackContext: contexts.fallback)
             managers[contexts] = manager
             return manager
@@ -56,7 +63,7 @@ final class StatusTrustManagerCache: Sendable {
 }
 
 /// Owns the underlying LoTE cache without allowing callers to change its verification context.
-actor StatusTrustManager: CertificateTrustValidator {
+actor TrustContextValidator: CertificateTrustValidator {
     private let manager: EtsiTrustManager
     private nonisolated let context: EtsiContextType?
     private var busy = false
@@ -72,7 +79,7 @@ actor StatusTrustManager: CertificateTrustValidator {
             defaultVerificationContext: context?.verificationContext, fallback: fallbackManager)
     }
 
-    // The protocol's mutable document selector must not override this fixed status context.
+    // The protocol's mutable document selector must not override this fixed context.
     nonisolated var docType: String? {
         get { nil }
         set { }
@@ -85,7 +92,7 @@ actor StatusTrustManager: CertificateTrustValidator {
     func validateCertTrustPath(chain: [Data]) async -> (Bool, String?) {
         await acquire()
         defer { release() }
-        guard !Task.isCancelled else { return (false, "Status trust validation cancelled") }
+        guard !Task.isCancelled else { return (false, "Trust validation cancelled") }
         return await manager.validateCertTrustPath(chain: chain)
     }
 

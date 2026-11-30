@@ -401,7 +401,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///   - deferredDoc: A stored document with deferred status
 	///   - credentialOptions: Credential options specifying batch size and credential policy for the deferred document
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
-	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise a deferred status document
+	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise a deferred status document to pass to the next poll
 	@discardableResult public func requestDeferredIssuance(issuerName: String, deferredDoc: WalletStorage.Document, credentialOptions: CredentialOptions, keyOptions: KeyOptions? = nil) async throws -> WalletStorage.Document {
 		let vciService = try await resolveVCIService(issuerName: issuerName)
 		return try await vciService.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: credentialOptions, keyOptions: keyOptions)
@@ -440,13 +440,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return vciService
 	}
 
-	private static var credentialOfferCache: [String: CredentialOffer] {
-		get { OpenId4VciService.credentialOfferCache }
-		set { OpenId4VciService.credentialOfferCache = newValue }
-	}
-
 	private func resolveCredentialOffer(offerUri: String, policy: IssuerMetadataPolicy) async throws -> CredentialOffer {
-		if let offer = Self.credentialOfferCache[offerUri] { return offer }
+		if let offer = OpenId4VciService.credentialOffer(for: offerUri) { return offer }
 		let fetcher = Fetcher<CredentialOfferRequestObject>(session: networkingVci)
 		let metadataResolver = OpenId4VciService.makeMetadataResolver(networkingVci)
 		let oidcFetcher = Fetcher<OIDCProviderMetadata>(session: networkingVci)
@@ -456,7 +451,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let result = await resolver.resolve(source: try CredentialOfferRequest(urlString: offerUri), policy: policy)
 		switch result {
 		case .success(let offer):
-			Self.credentialOfferCache[offerUri] = offer
+			OpenId4VciService.cacheCredentialOffer(offer, for: offerUri)
 			return offer
 		case .failure(let error):
 			let recoverySource = try CredentialOfferRequest(urlString: offerUri)
