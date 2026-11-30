@@ -69,6 +69,8 @@ struct UnlockRequestedKeysTests {
         let service = try await BlePresentationService(parameters: parameters, authenticationContext: ThreadSafeAuthContext(),
             transportFactory: UnlockTestBleTransportFactory())
 
+        // On iOS, the device engagement waits for this signal.
+        service.didPoweredOn(isPeripheralManager: true)
         try await service.performDeviceEngagement(secureArea: SoftwareSecureArea.create(storage: InMemorySecureKeyStorage()), keyOptions: KeyOptions(curve: .P256))
         #expect(await area.unlocked(id).isEmpty)
 
