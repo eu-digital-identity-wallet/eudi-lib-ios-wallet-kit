@@ -220,6 +220,12 @@ extension CredentialConfiguration {
 }
 
 extension DocMetadata {
+	func replacingAuthorizedRequestData(_ data: Data) -> DocMetadata {
+		DocMetadata(credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier,
+			docType: docType, display: display, issuerDisplay: issuerDisplay, claims: claims,
+			authorizedRequestData: data, keyOptions: keyOptions, credentialOptions: credentialOptions)
+	}
+
 	func getMetadata(uiCulture: String?) -> (displayName: String?, display: [DisplayMetadata]?, issuerDisplay: [DisplayMetadata]?, credentialIssuerIdentifier: String?, configurationIdentifier: String?, claimMetadata: [DocClaimMetadata]?) {
 		guard let claims else { return (nil, nil, nil, nil, nil, nil) }
 		return (getDisplayName(uiCulture), display, issuerDisplay, credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier,  claims)
