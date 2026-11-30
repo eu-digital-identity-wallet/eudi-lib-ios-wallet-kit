@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Unlock presentation keys after the request is received, and only for the documents that the request can use. Before, `startQrEngagement` called `SecureArea.unlockKey(id:)` for each stored document. Now OpenID4VP unlocks the documents that match the query, and BLE unlocks the documents that have a requested document type. Each request unlocks its keys again. An SD-JWT VC key is unlocked one time for each request, not two times.
+
 - Synchronize shared issuer and authorization-server metadata caches across OpenID4VCI service actors, including cache clearing.
 
 - Add `OpenId4VpConfiguration.jarSigningAlgorithms` to set the JWS algorithms accepted for signed request objects and advertised in `wallet_metadata`. `nil` keeps the library default (ES256).
