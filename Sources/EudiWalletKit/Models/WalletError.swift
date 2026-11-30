@@ -41,6 +41,8 @@ public struct WalletError: LocalizedError {
 		case issuerNotRegistered
 		/// trust error
 		case trustError
+		/// Issuer certificate trust could not be evaluated against the configured trust sources.
+		case trustEvaluationUnavailable
 		/// invalid status token
 		case invalidStatusToken
 		/// status check failed

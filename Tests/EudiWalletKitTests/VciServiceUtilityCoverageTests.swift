@@ -110,7 +110,7 @@ extension MetadataCacheTests.VciServiceUtilityCoverageTests {
         let offer = try credentialOffer(metadata: metadata)
         let options = CredentialOptions(credentialPolicy: .oneTimeUse, batchSize: 2)
 
-        try await service.prepareIssuing(
+        let request = try await service.prepareIssuing(
             id: "coverage-issue-request",
             docTypeIdentifier: .identifier("pid-mso-mdoc"),
             displayName: "PID",
@@ -121,7 +121,7 @@ extension MetadataCacheTests.VciServiceUtilityCoverageTests {
             offer: offer
         )
 
-        #expect(await service.keyBatchSize == 2)
+        #expect(request.credentialOptions.batchSize == 2)
     }
 
     @Test("Requires the transaction code before authorizing a pre-authorized offer")
