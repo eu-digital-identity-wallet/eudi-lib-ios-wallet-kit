@@ -128,11 +128,9 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	/// Unlock the keys of the given documents. A key is unlocked one time for each request.
 	func unlockKeys(ids: some Sequence<String>) async throws {
 		if unlockData == nil { unlockData = [:] }
-		for id in Set(ids).subtracting(unlockedDocumentIds).sorted() {
-			guard let key = transferInfo.privateKeyObjects[id] else { continue }
-			unlockData[id] = try await key.secureArea.unlockKey(id: id)
-			unlockedDocumentIds.insert(id)
-		}
+		let pending = Set(ids).subtracting(unlockedDocumentIds)
+		unlockData.merge(try await transferInfo.privateKeyObjects.unlockKeys(ids: pending)) { $1 }
+		unlockedDocumentIds.formUnion(pending)
 	}
 
 	///  Receive request from an openid4vp URL
