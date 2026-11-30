@@ -95,7 +95,13 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 			} else { logger.error("Could not decode claims of \(doc.docType)") }
 			return mdoc
 		case .deferred:
-			await MainActor.run { deferredDocuments.append(doc) }
+			await MainActor.run {
+				if let index = deferredDocuments.firstIndex(where: { $0.id == doc.id }) {
+					deferredDocuments[index] = doc
+				} else {
+					deferredDocuments.append(doc)
+				}
+			}
 			return nil
 		case .pending:
 			await MainActor.run { pendingDocuments.append(doc) }

@@ -1050,12 +1050,12 @@ public actor OpenId4VciService {
 
 	/// Request a deferred issuance based on a stored deferred document. On success, the deferred document is replaced with the issued document.
 	///
-	/// The caller does not need to reload documents, storage manager collections are updated.
+	/// If issuance is still pending, the updated deferred document is saved and published.
 	/// - Parameters:
 	///   - deferredDoc: A stored document with deferred status
 	///   - credentialOptions: Credential options specifying batch size and credential policy for the deferred document
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
-	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise a deferred status document to pass to the next poll
+	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise the updated deferred document
 	@discardableResult public func requestDeferredIssuance(deferredDoc: WalletStorage.Document, credentialOptions: CredentialOptions, keyOptions: KeyOptions? = nil) async throws -> WalletStorage.Document {
 		await logIssuanceTransaction(id: deferredDoc.id, status: .notCompleted, requested: 1,
 			errorMessage: "Issuance deferred")
@@ -1071,7 +1071,11 @@ public actor OpenId4VciService {
 			if case .deferred(let model, _, let authorized) = data {
 				let authorizedData = try JSONEncoder().encode(AuthorizedRequestData(from: authorized))
 				let metadata = docMetadata.replacingAuthorizedRequestData(authorizedData)
-				return WalletStorage.Document(id: deferredDoc.id, docType: deferredDoc.docType, docDataFormat: deferredDoc.docDataFormat, data: try JSONEncoder().encode(model), docKeyInfo: deferredDoc.docKeyInfo, createdAt: deferredDoc.createdAt, modifiedAt: Date(), metadata: try JSONEncoder().encode(metadata), displayName: deferredDoc.displayName, status: .deferred)
+				let updated = WalletStorage.Document(id: deferredDoc.id, docType: deferredDoc.docType, docDataFormat: deferredDoc.docDataFormat, data: try JSONEncoder().encode(model), docKeyInfo: deferredDoc.docKeyInfo, createdAt: deferredDoc.createdAt, modifiedAt: Date(), metadata: try JSONEncoder().encode(metadata), displayName: deferredDoc.displayName, status: .deferred)
+				try await endIssueDocument(updated, batch: nil)
+				await storage.appendDocModel(updated, uiCulture: uiCulture)
+				await storage.refreshPublishedVars()
+				return updated
 			}
 			guard case .issued(_, _, _, _) = data else { return deferredDoc }
 			return try await finalizeIssuing(issueOutcome: data, docType: deferredDoc.docType, format: deferredDoc.docDataFormat, issueReq: issueReq, deleteId: nil)
@@ -1447,8 +1451,7 @@ public actor OpenId4VciService {
 						trustPolicy: trustConfig.policy(for: doc.docType), publicCoseKeys: &pkCoseKeys)
 				} catch {
 					try Task.checkCancellation()
-					guard case .issuerTrustFailed(let reason) = error, reason == Self.trustEvaluationUnavailableReason else { throw error }
-					throw WalletError(description: reason, code: .trustEvaluationUnavailable, innerError: error)
+					throw Self.mapMdocValidationError(error)
 				}
 				try Task.checkCancellation()
 			} else if doc.docDataFormat == .sdjwt {
@@ -1578,6 +1581,18 @@ public actor OpenId4VciService {
 			throw WalletError(description: "Unable to extract public key from SD-JWT x5c leaf certificate", code: .issuanceRequestFailed)
 		}
 		return secKey
+	}
+
+	static func mapMdocValidationError(_ error: MsoValidationError) -> any Error {
+		func trustFailureReasons(in error: MsoValidationError) -> [String] {
+			switch error {
+			case .issuerTrustFailed(let reason): [reason]
+			case .multipleErrors(let errors): errors.flatMap { trustFailureReasons(in: $0) }
+			default: []
+			}
+		}
+		guard trustFailureReasons(in: error) == [trustEvaluationUnavailableReason] else { return error }
+		return WalletError(description: trustEvaluationUnavailableReason, code: .trustEvaluationUnavailable, innerError: error)
 	}
 
 	// iso18013-security exposes an unavailable ETSI trust evaluation only via this reason.
