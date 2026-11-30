@@ -614,7 +614,7 @@ public actor OpenId4VciService {
 			return try await reissueAction(true)
 		}
 	}
-	
+
 	/// Issue multiple documents using OpenId4Vci protocol
 	///
 	/// If ``userAuthenticationRequired`` is true, user authentication is required. The authentication prompt message has localisation key "issue_document"
@@ -627,18 +627,18 @@ public actor OpenId4VciService {
 	/// - Returns: Array of issued documents. They are saved in storage.
 	@available(*, deprecated, message: "Use issueDocuments(configuration:, promptMessage:)")
 	@discardableResult public func issueDocuments(docTypeIdentifiers: [DocTypeIdentifier], credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
-		
+
 		let configuration: [DocumentIssuanceConfiguration] = docTypeIdentifiers.map {
 			.init(docTypeIdentifier: $0, credentialOptions: credentialOptions, keyOptions: keyOptions)
 		}
-		
+
 		return try await issueDocuments(
 			configuration: configuration,
 			promptMessage: promptMessage,
 			additionalAuthorizationParameters: additionalAuthorizationParameters
 		)
 	}
-	
+
 
 	/// Issue multiple documents using OpenId4Vci protocol
 	///
@@ -655,7 +655,7 @@ public actor OpenId4VciService {
 			additionalAuthorizationParameters: additionalAuthorizationParameters
 		).documents
 	}
-	
+
 	/// Issues documents and reports individual failures alongside stored successes.
 	/// Throws the original error when every document fails, or setup/authorization fails.
 	@available(*, deprecated, message: "Use issueDocumentsWithResults(configuration:, promptMessage:)")
@@ -663,7 +663,7 @@ public actor OpenId4VciService {
 		let configuration: [DocumentIssuanceConfiguration] = docTypeIdentifiers.map {
 			.init(docTypeIdentifier: $0, credentialOptions: credentialOptions, keyOptions: keyOptions)
 		}
-		
+
 		return try await issueDocumentsWithResults(
 			configuration: configuration,
 			promptMessage: promptMessage,
@@ -683,7 +683,7 @@ public actor OpenId4VciService {
 		Self.cacheCredentialOffer(offer, for: offerUri)
 		// Build OfferedDocModel array from configurations
 		let docTypes: [OfferedDocModel] = zip(credentialConfigurations, configuration).map { credentialConfiguration, documentIssuanceConfiguration in
-			
+
 			return makeOfferedDocModel(
 				from: credentialConfiguration,
 				credentialOptions: documentIssuanceConfiguration.credentialOptions,
@@ -972,7 +972,7 @@ public actor OpenId4VciService {
 	}
 
 	private static func submissionUseCase(_ authorized: AuthorizedRequest, issuer: Issuer, configuration: CredentialConfiguration, bindingKeys: [BindingKey], publicKeys: [Data], dpopKeyId: String?, logger: Logger) async throws -> IssuanceOutcome {
-		
+
 		let payload: IssuanceRequestPayload
 		if let credentialIdentifiers = authorized.credentialIdentifiers, !credentialIdentifiers.isEmpty {
 			guard let credentialIdentifier = credentialIdentifiers[configuration.configurationIdentifier]?.first else {
@@ -982,7 +982,7 @@ public actor OpenId4VciService {
 		} else {
 			payload = .configurationBased(credentialConfigurationIdentifier: configuration.configurationIdentifier)
 		}
-		
+
 		let requestOutcome = try await Self.withPlainJwtProofFallback(bindingKeys: bindingKeys) { keys in
 			try await issuer.requestCredential(request: authorized, bindingKeys: keys, requestPayload: payload) { Issuer.createResponseEncryptionSpec($0) }
 		}
