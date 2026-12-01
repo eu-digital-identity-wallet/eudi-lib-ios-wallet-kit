@@ -1526,8 +1526,8 @@ public actor OpenId4VciService {
 			switch component {
 			case .arrayElement(let index) where index >= 0 && arrays.count == selected.count:
 				selected = arrays.compactMap { index < $0.count ? $0[index] : nil }
-			case .arrayElement(let index) where index >= 0 && maps.count == selected.count:
-				selected = maps.compactMap { $0[.unsignedInt(UInt64(index))] }
+			case .arrayElement(let index) where maps.count == selected.count:
+				selected = maps.compactMap { $0[CBOR(integerLiteral: index)] }
 			case .claim(let key) where maps.count == selected.count:
 				selected = maps.compactMap { $0[.utf8String(key)] }
 			case .allArrayElements where arrays.count == selected.count:

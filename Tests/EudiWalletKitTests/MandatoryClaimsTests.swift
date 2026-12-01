@@ -106,6 +106,18 @@ struct MandatoryClaimsTests {
 		#expect(missing(doc, category, first, notIssued) == [notIssued])
 	}
 
+	@Test func mdocIntegerPathComponentSelectsAMapKey() throws {
+		let codes: CBOR = .map([.unsignedInt(2): .utf8String("a"), .negativeInt(0): .utf8String("b")])
+		let item = try IssuerSignedItem(cbor: .map([.utf8String("digestID"): .unsignedInt(0), .utf8String("random"): .byteString([UInt8](repeating: 1, count: 16)),
+			.utf8String("elementIdentifier"): .utf8String("codes"), .utf8String("elementValue"): codes]))
+		func selects(_ mapKey: Int) -> Bool {
+			OpenId4VciService.selectsClaim(path(key("ns"), key("codes"), .arrayElement(index: mapKey)), in: ["ns": [item]])
+		}
+		#expect(selects(2))
+		#expect(selects(-1))
+		#expect(!selects(3))
+	}
+
 	@Test func mdocWithoutNameSpacesFailsAllMandatoryClaims() throws {
 		let doc = try document("mdoc-mdl", format: .cbor)
 		let issuerSigned = try IssuerSigned(data: [UInt8](doc.data))
