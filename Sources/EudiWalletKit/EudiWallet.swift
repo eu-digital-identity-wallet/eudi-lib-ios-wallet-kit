@@ -395,13 +395,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 
 	/// Request a deferred issuance based on a stored deferred document. On success, the deferred document is replaced with the issued document.
 	///
-	/// The caller does not need to reload documents, storage manager collections are updated.
+	/// If issuance is still pending, the updated deferred document is saved and published.
 	/// - Parameters:
 	///   - issuerName: The name of the issuer service
 	///   - deferredDoc: A stored document with deferred status
 	///   - credentialOptions: Credential options specifying batch size and credential policy for the deferred document
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
-	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise a deferred status document to pass to the next poll
+	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise the updated deferred document
 	@discardableResult public func requestDeferredIssuance(issuerName: String, deferredDoc: WalletStorage.Document, credentialOptions: CredentialOptions, keyOptions: KeyOptions? = nil) async throws -> WalletStorage.Document {
 		let vciService = try await resolveVCIService(issuerName: issuerName)
 		return try await vciService.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: credentialOptions, keyOptions: keyOptions)

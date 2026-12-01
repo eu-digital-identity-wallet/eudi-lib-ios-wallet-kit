@@ -60,9 +60,9 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 		#expect(!jwks.isEmpty)
 	}
 
-	@Test("Refreshes a rejected deferred access token once and returns the new authorization", arguments: [false, true])
+	@Test("Persists and publishes authorization after refreshing a rejected deferred access token", arguments: [false, true])
 	func refreshesRejectedToken(rotateRefreshToken: Bool) async throws {
-		let (service, networking, deferredDoc, options) = try makeDeferredPoll(rotateRefreshToken: rotateRefreshToken)
+		let (service, networking, storage, deferredDoc, options) = try await makeDeferredPoll(rotateRefreshToken: rotateRefreshToken)
 		let result = try await service.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: options)
 
 		let requests = await networking.requests
@@ -75,14 +75,25 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 		#expect(authorized.accessToken.accessToken == "renewed-token")
 		#expect(authorized.refreshToken?.refreshToken == (rotateRefreshToken ? "rotated-token" : "refresh-token"))
 
-		_ = try await service.requestDeferredIssuance(deferredDoc: result, credentialOptions: options)
+		let published = await MainActor.run { storage.deferredDocuments }
+		#expect(published.map(\.id) == [result.id])
+		#expect(published.first?.metadata == result.metadata)
+		#expect(published.first?.deferredIssuanceInterval == 15)
+
+		let reopenedStorage = StorageManager(storageService: storage.storageService)
+		let reloaded = try await reopenedStorage.loadDocuments(status: .deferred, uiCulture: nil)
+		#expect(reloaded?.first?.metadata == result.metadata)
+		#expect(reloaded?.first?.deferredIssuanceInterval == 15)
+
+		let nextPollDocument = try #require(reloaded?.first)
+		_ = try await service.requestDeferredIssuance(deferredDoc: nextPollDocument, credentialOptions: options)
 		let subsequentRequests = await networking.requests
 		#expect(subsequentRequests == requests + ["Bearer renewed-token"])
 	}
 
 	@Test("Propagates invalid_token when refresh is unavailable or the retried token is rejected", arguments: [false, true])
 	func boundsRejectedTokenRetry(hasRefreshToken: Bool) async throws {
-		let (service, networking, deferredDoc, options) = try makeDeferredPoll(hasRefreshToken: hasRefreshToken, rejectRenewedToken: true)
+		let (service, networking, _, deferredDoc, options) = try await makeDeferredPoll(hasRefreshToken: hasRefreshToken, rejectRenewedToken: true)
 		do {
 			_ = try await service.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: options)
 			Issue.record("Expected the issuer's invalid_token error")
@@ -93,11 +104,12 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 	}
 
 	private func makeDeferredPoll(hasRefreshToken: Bool = true, rotateRefreshToken: Bool = false,
-		rejectRenewedToken: Bool = false) throws -> (OpenId4VciService, DeferredPollNetworking, WalletStorage.Document, CredentialOptions) {
+		rejectRenewedToken: Bool = false) async throws -> (OpenId4VciService, DeferredPollNetworking, StorageManager, WalletStorage.Document, CredentialOptions) {
 		SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: InMemorySecureKeyStorage()))
 		let issuerURL = "https://deferred-poll.example"
 		let networking = DeferredPollNetworking(issuerURL: issuerURL, rotateRefreshToken: rotateRefreshToken, rejectRenewedToken: rejectRenewedToken)
-		let storageService = TestDataStorageService()
+		let storageService = try SwiftDataStorageService(isStoredInMemoryOnly: true)
+		let storage = StorageManager(storageService: storageService)
 		let config = OpenId4VciConfiguration(credentialIssuerURL: issuerURL, clientId: "test-wallet",
 			requireDpop: false, issuerMetadataPolicy: .ignoreSigned)
 		#if canImport(EudiEtsi1196x2)
@@ -106,7 +118,7 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 		let trustConfig = TrustConfiguration(rootIaca: [])
 		#endif
 		let service = try OpenId4VciService(uiCulture: nil, config: config, networking: networking,
-			storage: StorageManager(storageService: storageService), storageService: storageService,
+			storage: storage, storageService: storageService,
 			trustConfig: trustConfig, localAuthenticationContext: ThreadSafeAuthContext())
 		let options = CredentialOptions(credentialPolicy: .rotateUse, batchSize: 1)
 		let model = try JSONDecoder().decode(DeferredIssuanceModel.self, from: Data("""
@@ -124,7 +136,9 @@ extension MetadataCacheTests.DeferredIssuerMetadataTests {
 		let document = WalletStorage.Document(id: UUID().uuidString, docType: metadata.docType, docDataFormat: .sdjwt,
 			data: try JSONEncoder().encode(model), docKeyInfo: nil, createdAt: nil, metadata: metadata.toData(),
 			displayName: nil, status: .deferred)
-		return (service, networking, document, options)
+		try await storageService.saveDocument(document, batch: nil, allowOverwrite: false)
+		try await storage.loadDocuments(status: .deferred, uiCulture: nil)
+		return (service, networking, storage, document, options)
 	}
 }
 

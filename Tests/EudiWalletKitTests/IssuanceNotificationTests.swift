@@ -165,6 +165,24 @@ struct IssuanceNotificationTests {
 		return try JSONSerialization.data(withJSONObject: metadata)
 	}
 
+	@Test("Maps unavailable mdoc trust evaluation and preserves all validation errors", arguments: [false, true])
+	func mapsUnavailableMdocTrustEvaluation(includeOtherTrustFailure: Bool) throws {
+		let unavailable = MsoValidationError.issuerTrustFailed("Certificate chain validation could not be evaluated")
+		let validity = MsoValidationError.validityInfo("The MSO is not yet valid")
+		var errors = [validity, unavailable]
+		if includeOtherTrustFailure { errors.append(.issuerTrustFailed("The issuer certificate chain is not trusted")) }
+		let original = MsoValidationError.multipleErrors(errors)
+
+		let mapped = OpenId4VciService.mapMdocValidationError(original)
+		if includeOtherTrustFailure {
+			#expect((mapped as? MsoValidationError)?.errorDescription == original.errorDescription)
+		} else {
+			let walletError = try #require(mapped as? WalletError)
+			#expect(walletError.code == .trustEvaluationUnavailable)
+			#expect((walletError.innerError as? MsoValidationError)?.errorDescription == original.errorDescription)
+		}
+	}
+
 	#if canImport(EudiEtsi1196x2)
 	@Test("Enforced issuance distinguishes unavailable trust evaluation from a rejected certificate", arguments: [false, true])
 	func reportsTrustEvaluationUnavailable(hasAnchors: Bool) async throws {
