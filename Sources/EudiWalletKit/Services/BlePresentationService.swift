@@ -392,10 +392,9 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 
 	/// Unlock the keys of the documents that have one of the given document types. Each request unlocks the keys again.
 	func unlockKeys(docTypes: Set<String>) async throws {
-		unlockData = [:]
-		for (id, document) in docs.sorted(by: { $0.key < $1.key }) where docTypes.contains(document.issuerAuth.mso.docType) {
-			unlockData[id] = try await unlockKey(id: id)
-		}
+		let ids = docs.filter { docTypes.contains($0.value.issuerAuth.mso.docType) }.keys
+		unlockData = [:]
+		unlockData = try await privateKeyObjects.unlockKeys(ids: ids)
 	}
 	/// Send response via BLE
 	///
