@@ -1,5 +1,5 @@
 {
-  "originHash" : "1244e17d6ae2b12bd4611d2f470522b6009e39239d6394d474d607b17fb15f54",
+  "originHash" : "e084db0f3e2b55e841aa52636fa82bdb6eff8f50052093ee8009438e9c882337",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-model.git",
       "state" : {
-        "revision" : "1bcbbdefa5f82b5c5822e5220b24683b2e7834ef",
-        "version" : "0.30.2"
+        "revision" : "611c35595033c7191ae255f7f7c71cda8a77c847",
+        "version" : "0.31.0"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-transfer.git",
       "state" : {
-        "revision" : "97887357e468112d567a5efa783c723ac3c2ca64",
-        "version" : "0.33.1"
+        "revision" : "963ff5d056da0ad1b9b371d3aeaedc63a7f4785e",
+        "version" : "0.33.2"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-security",
       "state" : {
-        "revision" : "d54ca9f15fed3362b805282983d1f33910da8118",
-        "version" : "0.33.1"
+        "revision" : "4bc4c67dde1741158c7ff99e0ce0d57313f1aedd",
+        "version" : "0.33.2"
       }
     },
     {

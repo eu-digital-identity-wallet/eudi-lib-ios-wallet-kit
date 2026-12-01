@@ -63,6 +63,22 @@ public protocol NetworkingProtocol: Sendable {
 extension URLSession: NetworkingProtocol {}
 
 
+extension [String: CoseKeyPrivate] {
+	/// Unlock one key of each given document. Each secure area gets one call for all its keys.
+	func unlockKeys(ids: some Sequence<String>) async throws -> [String: Data] {
+		var areas = [ObjectIdentifier: (area: any SecureArea, keyIndexes: [String: Int])]()
+		for id in Set(ids) {
+			guard let key = self[id] else { continue }
+			areas[ObjectIdentifier(key.secureArea), default: (key.secureArea, [:])].keyIndexes[id] = key.index
+		}
+		var unlockData = [String: Data]()
+		for (area, keyIndexes) in areas.values.sorted(by: { ($0.keyIndexes.keys.min() ?? "") < ($1.keyIndexes.keys.min() ?? "") }) {
+			unlockData.merge(try await area.unlockKeys(keyIndexes: keyIndexes)) { $1 }
+		}
+		return unlockData
+	}
+}
+
 extension PresentationService {
 	func persistTransactionLog() async {
 		do { try await transactionLogger?.log(transaction: transactionLog) }
