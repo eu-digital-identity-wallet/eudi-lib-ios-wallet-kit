@@ -13,7 +13,7 @@
     {
       "identity" : "eudi-lib-ios-iso18013-data-model",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/tdocouto-cb/eudi-lib-ios-iso18013-data-model.git",
+      "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-model.git",
       "state" : {
         "revision" : "611c35595033c7191ae255f7f7c71cda8a77c847",
         "version" : "0.31.0"
