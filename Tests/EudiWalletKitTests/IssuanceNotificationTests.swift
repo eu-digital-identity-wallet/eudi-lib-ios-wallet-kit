@@ -31,7 +31,8 @@ struct IssuanceNotificationTests {
 
 	private func makeVciService(
 		storageService: any DataStorageService = TestDataStorageService(),
-		issuerURL: String = "https://dev.issuer.eudiw.dev"
+		issuerURL: String = "https://dev.issuer.eudiw.dev",
+		trustConfiguration: TrustConfiguration? = nil
 	) throws -> OpenId4VciService {
 		let networking = TestNetworking(metadata: try makeSdJwtIssuerMetadata(forResource: "sjwt-pid-python", issuerURL: issuerURL))
 		let storage = StorageManager(storageService: storageService)
@@ -44,7 +45,7 @@ struct IssuanceNotificationTests {
 			requireDpop: true
 		)
 		#if canImport(EudiEtsi1196x2)
-		let trustConfig = TrustConfiguration(trustSource: .etsi(.eudiRef), defaultPolicy: .warning)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource, defaultPolicy: .warning)
 		#else
 		let trustConfig = TrustConfiguration(rootIaca: [], defaultPolicy: .warning)
 		#endif
@@ -54,7 +55,7 @@ struct IssuanceNotificationTests {
 			networking: networking,
 			storage: storage,
 			storageService: storageService,
-			trustConfig: trustConfig,
+			trustConfig: trustConfiguration ?? trustConfig,
 			localAuthenticationContext: ThreadSafeAuthContext()
 		)
 	}
@@ -91,6 +92,7 @@ struct IssuanceNotificationTests {
 			vct: "urn:eu:europa:ec:eudi:pid:1",
 			supportsAttestationProofType: true,
 			supportsJwtProofTypeWithAttestation: true,
+			supportsPlainJwtProof: false,
 			credentialSigningAlgValuesSupported: ["ES256"],
 			dpopSigningAlgValuesSupported: nil,
 			clientAttestationPopSigningAlgValuesSupported: nil,
@@ -162,6 +164,43 @@ struct IssuanceNotificationTests {
 		]
 		return try JSONSerialization.data(withJSONObject: metadata)
 	}
+
+	@Test("Maps unavailable mdoc trust evaluation and preserves all validation errors", arguments: [false, true])
+	func mapsUnavailableMdocTrustEvaluation(includeOtherTrustFailure: Bool) throws {
+		let unavailable = MsoValidationError.issuerTrustFailed("Certificate chain validation could not be evaluated")
+		let validity = MsoValidationError.validityInfo("The MSO is not yet valid")
+		var errors = [validity, unavailable]
+		if includeOtherTrustFailure { errors.append(.issuerTrustFailed("The issuer certificate chain is not trusted")) }
+		let original = MsoValidationError.multipleErrors(errors)
+
+		let mapped = OpenId4VciService.mapMdocValidationError(original)
+		if includeOtherTrustFailure {
+			#expect((mapped as? MsoValidationError)?.errorDescription == original.errorDescription)
+		} else {
+			let walletError = try #require(mapped as? WalletError)
+			#expect(walletError.code == .trustEvaluationUnavailable)
+			#expect((walletError.innerError as? MsoValidationError)?.errorDescription == original.errorDescription)
+		}
+	}
+
+	#if canImport(EudiEtsi1196x2)
+	@Test("Enforced issuance distinguishes unavailable trust evaluation from a rejected certificate", arguments: [false, true])
+	func reportsTrustEvaluationUnavailable(hasAnchors: Bool) async throws {
+		let unrelatedCertificate = try Data(contentsOf: #require(Bundle.module.url(forResource: "pidissuerca02_ut", withExtension: "der")))
+		let source = TrustSource.staticList(.init(anchorsPerContext: hasAnchors ? [.pid: [unrelatedCertificate]] : [:],
+			method: .directTrust, contextTypeMappings: ["urn:eudi:pid:1": .pid], revocationPolicy: .disabled))
+		let service = try makeVciService(trustConfiguration: TrustConfiguration(trustSource: source))
+		let (outcome, issueReq) = try makeIssuanceOutcome(notificationId: nil)
+
+		do {
+			_ = try await service.finalizeIssuing(issueOutcome: outcome, docType: "urn:eudi:pid:1",
+				format: .sdjwt, issueReq: issueReq, deleteId: nil)
+			Issue.record("Issuance should fail under the enforce policy")
+		} catch let error as WalletError {
+			#expect(error.code == (hasAnchors ? .trustError : .trustEvaluationUnavailable))
+		}
+	}
+	#endif
 
 	// Re-enable after replacing sjwt-pid-python.txt; expiration prevents reaching the notification scenario.
 	@Test("sends credentialAccepted after storage succeeds when notificationId is present", .disabled("SD-JWT PID fixture expired on 2026-09-09"))
@@ -288,7 +327,7 @@ actor SpyIssuer: IssuerType {
 	}
 
 	func setDeferredResponseEncryptionSpec(_ spec: IssuanceResponseEncryptionSpec?) async {}
-	func prepareAuthorizationRequest(credentialOffer: CredentialOffer) async throws -> AuthorizationRequested { fatalError("stub") }
+	func prepareAuthorizationRequest(credentialOffer: CredentialOffer, additionalAuthorizationParameters: [String: String]?) async throws -> AuthorizationRequested { fatalError("stub") }
 	func authorizeWithPreAuthorizationCode(credentialOffer: CredentialOffer, authorizationCode: IssuanceAuthorization, client: Client, transactionCode: String?, authorizationDetailsInTokenRequest: AuthorizationDetailsInTokenRequest) async throws -> AuthorizedRequest { fatalError("stub") }
 	func authorizeWithAuthorizationCode(serverState: String, request: AuthorizationRequested, authorizationCode: AuthorizationCode, authorizationDetailsInTokenRequest: AuthorizationDetailsInTokenRequest, grant: Grants, issuerFromRedirect: URL?) async throws -> AuthorizedRequest { fatalError("stub") }
 	func requestCredential(request: AuthorizedRequest, bindingKeys: [BindingKey], requestPayload: IssuanceRequestPayload, responseEncryptionSpecProvider: @Sendable (CredentialResponseEncryption) -> IssuanceResponseEncryptionSpec?) async throws -> SubmittedRequest { fatalError("stub") }

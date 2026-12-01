@@ -20,6 +20,8 @@ import OpenID4VCI
 
 /// Configuration that describes where trust anchors come from and how trust failures are handled.
 public struct TrustConfiguration: Sendable {
+	// Verified cache entries must not cross trust configurations, even for the same URL.
+	let statusCacheScope = UUID()
 	/// The policy applied to doc types without a specific entry in `docTypePolicies`.
 	public let defaultPolicy: TrustPolicy
 	/// Per doc-type overrides of `defaultPolicy`, keyed by doc type.
@@ -46,17 +48,21 @@ public struct TrustConfiguration: Sendable {
 	public let clockSkew: TimeInterval
 
 #if canImport(EudiEtsi1196x2)
-	/// Trust manager for issuer (document-signer) certificates. Falls back to the `default`
-	/// doc-type mappings only when the trust source does not already define its own.
-	/// When a `fallbackTrustSource` is supplied it is consulted for doc types this manager
-	/// has no validation context for.
-	var issuerTrustManager: EtsiTrustManager
 	/// Trust manager for reader/relying-party access certificates. Uses the WRPAC verification context.
 	let accessTrustManager: EtsiTrustManager
 	/// Trust manager for reader/relying-party registration certificates. Uses the WRPRC verification context.
 	let registrationTrustManager: EtsiTrustManager
-	/// Preserve the ETSI trust context used for status-token signing certificates.
-	var statusTrustManager: EtsiTrustManager { accessTrustManager }
+	private let trustContextValidators: TrustContextValidatorCache
+
+	/// Reuses a fixed-context validator for the document type, including fallback mappings.
+	func issuerTrustManager(for docType: String) -> TrustContextValidator {
+		trustContextValidators.issuerValidator(for: docType)
+	}
+
+	/// Reuses a fixed-context validator for the lifetime of this configuration and its copies.
+	func statusTrustManager(for owner: StatusListOwner?) -> TrustContextValidator {
+		trustContextValidators.statusValidator(for: owner)
+	}
 
 	public init(
 		trustSource: TrustSource,
@@ -78,17 +84,11 @@ public struct TrustConfiguration: Sendable {
 		self.wrprcVpTrustPolicy = wrprcVpTrustPolicy
 		self.wrprcVciTrustPolicy = wrprcVciTrustPolicy
 		self.clockSkew = clockSkew
-		let issuerSource = trustSource.contextTypeMappings == nil ? trustSource.withContextTypeMappings(.default) : trustSource
-		let fallbackTrustManager: EtsiTrustManager?
-		if let fts = fallbackTrustSource {
-			let fallbackTrustSource1 = fts.contextTypeMappings == nil ? fts.withContextTypeMappings(.default) : fts
-			fallbackTrustManager = EtsiTrustManager(source: fallbackTrustSource1)
-		} else { fallbackTrustManager = nil }
-		let primaryMappings = issuerSource.contextTypeMappings ?? [:]
+		trustContextValidators = TrustContextValidatorCache(source: trustSource, fallback: fallbackTrustSource)
+		let primaryMappings = trustSource.contextTypeMappings ?? .default
 		let fallbackMappings = fallbackTrustSource.map { $0.contextTypeMappings ?? .default } ?? [:]
 		pidAttestationTypes = Set(primaryMappings.keys.filter { primaryMappings[$0] == .pid })
 			.union(fallbackMappings.keys.filter { primaryMappings[$0] == nil && fallbackMappings[$0] == .pid })
-		issuerTrustManager = EtsiTrustManager(source: issuerSource, fallback: fallbackTrustManager)
 		accessTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrpac.verificationContext)
 		registrationTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrprc.verificationContext)
 	}
@@ -104,11 +104,15 @@ public struct TrustConfiguration: Sendable {
 	}
 #else
 	/// Trust manager for issuer (document-signer) certificates backed by platform `SecTrust`.
-	var issuerTrustManager: SecTrustSource
+	private let issuerTrustManager: SecTrustSource
+
+	func issuerTrustManager(for docType: String) -> SecTrustSource {
+		issuerTrustManager
+	}
 	/// Trust manager for reader/relying-party access certificates backed by platform `SecTrust`.
 	let accessTrustManager: SecTrustSource
 	/// Status signers use the configured anchors without the mdoc reader certificate profile.
-	var statusTrustManager: SecTrustSource {
+	func statusTrustManager(for owner: StatusListOwner?) -> SecTrustSource {
 		SecTrustSource(rootIaca: accessTrustManager.rootIaca, usage: .mdocAuth,
 			revocationPolicy: accessTrustManager.revocationPolicy)
 	}
