@@ -23,7 +23,7 @@ import WalletStorage
 import CryptoKit
 import StatiumSwift
 import SwiftCBOR
-public import Logging
+import Logging
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -168,23 +168,28 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		try FileManager.default.removeItem(at: logFileURL)
 	}
 
-	/// Configures the process-wide Swift Log backend before the first wallet is created.
-	/// Use this method in place of `LoggingSystem.bootstrap`.
-	/// WalletKit's default configuration and later calls to this method leave the first backend in place.
-	public static func bootstrapLogging(_ factory: @escaping @Sendable (String) -> any LogHandler) {
+	private static func shouldBootstrapLoggingSystem() -> Bool {
 		loggingBootstrapLock.lock()
 		defer { loggingBootstrapLock.unlock() }
-		guard !didBootstrapLoggingSystem else { return }
-		LoggingSystem.bootstrap(factory)
+		guard !didBootstrapLoggingSystem else { return false }
 		didBootstrapLoggingSystem = true
+		return true
 	}
 
 	private func initializeLogging() throws {
-		Self.bootstrapLogging { [logFileName = eudiWalletConfig.logFileName] label in
+		guard Self.shouldBootstrapLoggingSystem() else { return }
+		let logFileName = eudiWalletConfig.logFileName
+		let osLogSubsystem = eudiWalletConfig.osLogSubsystem
+		LoggingSystem.bootstrap { label in
 			var handlers:[LogHandler] = []
 			if _isDebugAssertConfiguration() {
 				handlers.append(StreamLogHandler.standardOutput(label: label))
 			}
+			#if canImport(os)
+			if let osLogSubsystem {
+				handlers.append(WalletOSLogHandler(subsystem: osLogSubsystem, category: label))
+			}
+			#endif
 			#if canImport(UIKit)
 				if let logFileName {
 					do {

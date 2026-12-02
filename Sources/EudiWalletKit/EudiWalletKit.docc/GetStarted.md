@@ -32,6 +32,14 @@ wallet.transactionLogger = MyFileTransactionLogger(wallet: wallet)
 wallet.loadAllDocuments()
 ```
 
+### Diagnostic logging
+
+Set ``EudiWalletConfiguration/osLogSubsystem`` on the first wallet configuration to send diagnostics to Apple unified logging. Use your app's bundle identifier as the subsystem and filter for it in Console. OSLog marks the diagnostic message text as private. On iOS, you can also set `logFileName` to keep writing diagnostics to a file.
+
+```swift
+let config = EudiWalletConfiguration(logFileName: "wallet.log", osLogSubsystem: "com.example.wallet")
+```
+
 ### Device signature algorithm
 
 Set ``EudiWalletConfiguration/deviceAlgorithm`` to select the COSE algorithm for mdoc device signatures in BLE and OpenID4VP presentations. It defaults to `.es256`; use `.esp256` for fully specified P-256 signatures. Device MAC authentication ignores this setting.

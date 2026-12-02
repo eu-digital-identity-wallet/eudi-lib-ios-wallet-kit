@@ -13,6 +13,8 @@ let package = Package(
 			targets: ["EudiWalletKit"])
 	],
 	dependencies: [
+		.package(url: "https://github.com/apple/swift-log.git", from: "1.15.1"),
+		.package(url: "https://github.com/apple/swift-log-oslog.git", exact: "0.1.0"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-transfer.git", exact: "0.33.2"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-storage.git", exact: "0.27.1"),
 		.package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-sdjwt-swift.git", exact: "0.15.3"),
@@ -27,6 +29,8 @@ let package = Package(
 		.target(
 			name: "EudiWalletKit",
 			dependencies: [
+				.product(name: "Logging", package: "swift-log"),
+				.product(name: "OSLogHandler", package: "swift-log-oslog"),
 				.product(name: "MdocDataTransfer18013", package: "eudi-lib-ios-iso18013-data-transfer"),
 				.product(name: "WalletStorage", package: "eudi-lib-ios-wallet-storage"),
 				.product(name: "OpenID4VP", package: "eudi-lib-ios-openid4vp-swift"),
