@@ -434,7 +434,7 @@ public actor OpenId4VciService {
 			let result = try await Issuer.make(credentialOffer: offer, config: vciConfig, dpopConstructor: dpopConstructor, session: networking)
 			wrpIssuerWarnings = await validator.wrpVciWarnings
 			wrpIssuerPolicy = await validator.wrpVciRegistrationPolicy
-			if !result.warnings.isEmpty { logger.warning("WRP registration certificate warnings", metadata: ["warnings": "\(String(describing: result.warnings.mapValues { $0.map(\.value) }), sensitivity: .sensitive)"]) }
+			if !result.warnings.isEmpty { logger.warning("WRP registration certificate warnings", metadata: ["warnings": "\(String(describing: result.warnings.mapValues { $0.map(\.value) }), sensitivity: .public)"]) }
 			return result.issuer
 		}
 		return try Issuer(authorizationServerMetadata: offer.authorizationServerMetadata, issuerMetadata: offer.credentialIssuerMetadata, config: vciConfig, parPoster: Poster(session: networking), tokenPoster: Poster(session: networking), requesterPoster: Poster(session: networking), deferredRequesterPoster: Poster(session: networking), notificationPoster: Poster(session: networking), challengePoster: Poster(session: networking), noncePoster: Poster(session: networking), dpopConstructor: dpopConstructor)

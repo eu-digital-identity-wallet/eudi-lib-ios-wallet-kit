@@ -243,7 +243,7 @@ extension WrpVciRegistrationValidator {
 		let (isValid, reason) = try await x5cVerifyJwtOrCwt.validateTrust(wrprcToken, trustValidator: trustConfig.registrationTrustManager)
 		if !isValid {
 			let message = "\(wrprcToken.format.rawValue) trust error: \(reason ?? "")"
-			Self.logger.warning("Registration certificate trust error", metadata: ["reason": "\(reason ?? "", sensitivity: .sensitive)"])
+			Self.logger.warning("Registration certificate trust error", metadata: ["reason": "\(reason ?? "", sensitivity: .public)"])
 			warnings.append(RegistrationPolicyViolation(reason: .trustError, message: message))
 		}
 		#endif

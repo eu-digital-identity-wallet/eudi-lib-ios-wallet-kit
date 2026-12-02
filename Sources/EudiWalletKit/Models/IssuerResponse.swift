@@ -42,7 +42,7 @@ public struct IssuerResponse: Sendable {
 		self.failures = failures
 		self.wrpIssuerWarnings = wrpIssuerWarnings
 		self.wrpIssuerPolicy = wrpIssuerPolicy
-		if let warns = wrpIssuerWarnings, !warns.isEmpty { logger.info("Issuer registration warnings", metadata: ["warnings": "\(String(describing: warns), sensitivity: .sensitive)"]) }
+		if let warns = wrpIssuerWarnings, !warns.isEmpty { logger.info("Issuer registration warnings", metadata: ["warnings": "\(String(describing: warns), sensitivity: .public)"]) }
 	}
 
 	/// Registration-policy violations matched to each issued document, keyed by document identifier.
