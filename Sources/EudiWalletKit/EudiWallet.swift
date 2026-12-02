@@ -24,6 +24,7 @@ import CryptoKit
 import StatiumSwift
 import SwiftCBOR
 import Logging
+import SensitivityAttribute
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -432,7 +433,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	// Get fallback service or create new config
 	func autoRegisterVciConfiguration(_ urlString: String, _ authFlowRedirectionURI: URL?) async throws -> OpenId4VciService {
 		// Todo: validate tot pre-registered isser by a trusted list
-		logger.warning("Issuer for url \(urlString) not registered.")
+		logger.warning("Issuer URL is unregistered", metadata: ["issuer.url": "\(urlString, sensitivity: .sensitive)"])
 		let fallbackService = OpenId4VCIServiceRegistry.shared.getAllServices().first
 		var config: OpenId4VciConfiguration
 		if let fallbackService {
@@ -656,7 +657,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		do {
 			try await transactionLogger.log(transaction: transactionLog)
 		} catch {
-			logger.error("Failed to log deletion transaction: \(error)")
+			logger.error("Failed to log deletion transaction", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 		}
 	}
 

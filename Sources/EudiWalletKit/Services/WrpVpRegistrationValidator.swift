@@ -21,6 +21,7 @@ import StatiumSwift
 import SwiftCBOR
 import JSONWebSignature
 import Logging
+import SensitivityAttribute
 import OrderedCollections
 import X509
 import OpenID4VP
@@ -137,7 +138,7 @@ public actor WrpVpRegistrationValidator {
 			return .granted(warnings: policyViolationWarnings)
 		} catch {
 			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "WRP policy could not be created: \(error.localizedDescription)"))
-			Self.logger.error("Error in validate registration certificate: \(error)")
+			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 			return trustConfig.wrprcVpTrustPolicy == .enforce ?
 				.notGranted(error: .init(error.localizedDescription)) :
 				.granted(warnings: ["": [.init(error.localizedDescription)]])

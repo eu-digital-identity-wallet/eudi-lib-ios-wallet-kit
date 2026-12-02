@@ -15,6 +15,7 @@ limitations under the License.
 */
 
 import Foundation
+import SensitivityAttribute
 import MdocDataModel18013
 import MdocDataTransfer18013
 import struct WalletStorage.Document
@@ -82,6 +83,6 @@ extension [String: CoseKeyPrivate] {
 extension PresentationService {
 	func persistTransactionLog() async {
 		do { try await transactionLogger?.log(transaction: transactionLog) }
-		catch { logger.error("Failed to log transaction: \(error)") }
+		catch { logger.error("Failed to log transaction", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"]) }
 	}
 }

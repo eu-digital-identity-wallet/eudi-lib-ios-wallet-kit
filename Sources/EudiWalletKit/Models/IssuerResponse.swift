@@ -14,6 +14,7 @@
  limitations under the License.
  */
 import Foundation
+import SensitivityAttribute
 import MdocDataModel18013
 import WalletStorage
 
@@ -41,7 +42,7 @@ public struct IssuerResponse: Sendable {
 		self.failures = failures
 		self.wrpIssuerWarnings = wrpIssuerWarnings
 		self.wrpIssuerPolicy = wrpIssuerPolicy
-		if let warns = wrpIssuerWarnings, !warns.isEmpty { logger.info("Issuer registration warnings: \(warns)") }
+		if let warns = wrpIssuerWarnings, !warns.isEmpty { logger.info("Issuer registration warnings", metadata: ["warnings": "\(String(describing: warns), sensitivity: .sensitive)"]) }
 	}
 
 	/// Registration-policy violations matched to each issued document, keyed by document identifier.

@@ -47,11 +47,15 @@ struct WalletOSLogHandler: LogHandler {
 	}
 
 	func log(event: LogEvent) {
-		// Wallet messages can contain credential and protocol details. Apple's backend
-		// publishes message text and keeps sensitive metadata private.
+		// WalletKit tags sensitive values at the call site. Other Swift Log sources
+		// can put unclassified values in their message text.
+		guard event.source != "EudiWalletKit" else {
+			handler.log(event: event)
+			return
+		}
 		var event = event
 		var metadata = event.metadata ?? [:]
-		metadata["wallet.message"] = "\(event.message.description, sensitivity: .sensitive)"
+		metadata["message"] = "\(event.message.description, sensitivity: .sensitive)"
 		event.metadata = metadata
 		event.message = "\(event.file):\(event.line)"
 		handler.log(event: event)

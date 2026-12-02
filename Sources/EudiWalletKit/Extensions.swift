@@ -16,6 +16,7 @@ limitations under the License.
 Created on 09/11/2023
 */
 import Foundation
+import SensitivityAttribute
 import OpenID4VCI
 import struct OpenID4VP.ClaimPath
 import MdocDataModel18013
@@ -269,7 +270,10 @@ extension DisplayMetadata {
 			let mimeType = (response as? HTTPURLResponse)?.mimeType ?? "application/octet-stream"
 			return "data:\(mimeType);base64,\(data.base64EncodedString())"
 		} catch {
-			logger.warning("Failed to download display image from \(urlString): \(error.localizedDescription)")
+			logger.warning("Failed to download display image", metadata: [
+				"url": "\(urlString, sensitivity: .sensitive)",
+				"error": "\(error.localizedDescription, sensitivity: .sensitive)"
+			])
 			return nil
 		}
 	}

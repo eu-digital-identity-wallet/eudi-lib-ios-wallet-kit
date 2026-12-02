@@ -34,7 +34,7 @@ wallet.loadAllDocuments()
 
 ### Diagnostic logging
 
-Set ``EudiWalletConfiguration/osLogSubsystem`` on the first wallet configuration to send diagnostics to Apple unified logging. Use your app's bundle identifier as the subsystem and filter for it in Console. OSLog marks the diagnostic message text as private. On iOS, you can also set `logFileName` to keep writing diagnostics to a file.
+Set ``EudiWalletConfiguration/osLogSubsystem`` on the first wallet configuration to send diagnostics to Apple unified logging. Use your app's bundle identifier as the subsystem and filter for it in Console. WalletKit messages are visible by default. Values such as identifiers, URLs, and error details are private metadata. On iOS, you can also set `logFileName` to keep writing diagnostics to a file.
 
 ```swift
 let config = EudiWalletConfiguration(logFileName: "wallet.log", osLogSubsystem: "com.example.wallet")
