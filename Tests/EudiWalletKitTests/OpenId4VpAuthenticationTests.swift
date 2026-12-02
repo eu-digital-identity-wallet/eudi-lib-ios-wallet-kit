@@ -105,6 +105,34 @@ struct OpenId4VpAuthenticationTests {
         }
     }
 
+    @Test("Only authenticated clients policy suppresses the error when wallet trust evaluation is bypassed")
+    func suppressesBypassedTrustErrorForOnlyAuthenticatedClients() async throws {
+        let fixture = try CertificateFixture()
+        for clientId in fixture.clientIds {
+            let token = try fixture.token(clientId: clientId, validSignature: true)
+            let (service, network) = try await makeService(clientId: clientId, token: token,
+                anchors: [fixture.der], errorDispatchPolicy: .onlyAuthenticatedClients)
+            // Same dependency regression as rejectsMissingTrustEvaluation, but nothing may reach the verifier.
+            service.chainVerifier = { _ in true }
+            await assertRejected(service, network: network)
+            #expect(service.readerAuthenticationStatus == .failed)
+        }
+    }
+
+    @Test("Only authenticated clients policy suppresses the error for a mismatched evaluated leaf")
+    func suppressesMismatchedLeafErrorForOnlyAuthenticatedClients() async throws {
+        let fixture = try CertificateFixture()
+        let other = try CertificateFixture()
+        for clientId in fixture.clientIds {
+            let token = try fixture.token(clientId: clientId, validSignature: true)
+            let (service, network) = try await makeService(clientId: clientId, token: token,
+                readerTrustPolicy: .warning, errorDispatchPolicy: .onlyAuthenticatedClients)
+            let validate = service.chainVerifier
+            service.chainVerifier = { _ in await validate([other.der.base64EncodedString()]) }
+            await assertRejected(service, network: network)
+        }
+    }
+
     @Test("Issuer warning policy does not relax reader certificate trust")
     func keepsIssuerAndReaderPoliciesSeparate() async throws {
         let fixture = try CertificateFixture()
@@ -182,7 +210,7 @@ struct OpenId4VpAuthenticationTests {
         #expect(await network.posts == 1)
     }
 
-    @Test("A session that cannot decode a request cannot send a response")
+    @Test("A session that cannot decode a request reports it once and cannot send a response")
     @MainActor func rejectsSendingAfterSessionFailure() async throws {
         let fixture = try CertificateFixture()
         let token = try fixture.token(clientId: fixture.clientIds[0], validSignature: true)
@@ -191,10 +219,15 @@ struct OpenId4VpAuthenticationTests {
             documentKeyIndexes: [:], userAuthenticationRequired: false, localAuthenticationContext: ThreadSafeAuthContext())
         #expect(await session.receiveRequest() == nil)
         #expect(session.readerAuthenticationStatus == .failed)
+        #expect(session.uiError?.code == .noDocumentsAvailable)
+        #expect(await network.posts == 1)
+        #expect(await network.postBodies.last?.contains("error=access_denied") == true)
+        #expect(service.resolvedRequestData == nil)
         await #expect(throws: WalletError.self) {
             try await session.sendResponse(userAccepted: true, itemsToSend: [:])
         }
-        #expect(await network.posts == 0)
+        #expect(await network.posts == 1)
+        #expect(await network.postBodies.allSatisfy { !$0.contains("vp_token=") })
     }
 
     @Test("Session authentication covers every document's reader authentication")
@@ -620,7 +653,9 @@ struct OpenId4VpAuthenticationTests {
     private func makeService(clientId: String, token: String?, byReference: Bool = false,
                              anchors: [Data] = [], registration: RegistrationMode = .disabled,
                              readerTrustPolicy: TrustPolicy = .enforce, defaultPolicy: TrustPolicy = .enforce,
-                             clientIdSchemes: [ClientIdScheme]? = nil) async throws -> (OpenId4VpService, RequestNetworking) {
+                             clientIdSchemes: [ClientIdScheme]? = nil,
+                             errorDispatchPolicy: ErrorDispatchPolicy = .allClients
+    ) async throws -> (OpenId4VpService, RequestNetworking) {
         let registrationPolicy: TrustPolicy = registration == .warning ? .warning : .enforce
         #if canImport(EudiEtsi1196x2)
         let trust = TrustConfiguration(trustSource: .staticList(.init(rootCertificates: anchors, method: .directTrust)), defaultPolicy: defaultPolicy, readerTrustPolicy: readerTrustPolicy, wrprcVpTrustPolicy: registrationPolicy)
@@ -648,7 +683,8 @@ struct OpenId4VpAuthenticationTests {
         }
         let network = RequestNetworking(token: token ?? "")
         let service = try await OpenId4VpService(parameters: parameters, qrCode: Data(url.string!.utf8),
-            openID4VpConfig: .init(clientIdSchemes: clientIdSchemes, validateRegistrationCertificate: registration != .disabled), networking: network,
+            openID4VpConfig: .init(clientIdSchemes: clientIdSchemes, validateRegistrationCertificate: registration != .disabled,
+                errorDispatchPolicy: errorDispatchPolicy), networking: network,
             trustConfig: trust, wrpRegistrationValidator: .init(trustConfig: trust))
         return (service, network)
     }

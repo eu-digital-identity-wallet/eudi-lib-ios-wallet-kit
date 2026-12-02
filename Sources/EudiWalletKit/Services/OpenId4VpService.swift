@@ -226,8 +226,11 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 					validatedCertificate == certificate else {
 					let message = "Required reader certificate authentication was not established"
 					readerCertificateValidationMessage = message
-					// tells the verifier it is not trusted
-					await dispatchRequestError(ValidationError.untrustedCertificateChain(message), resolved: rrd)
+					if openID4VpConfig.errorDispatchPolicy == .allClients {
+						await dispatchRequestError(ValidationError.untrustedCertificateChain(message), resolved: rrd)
+					} else {
+						logger.info("Error response to unauthenticated verifier suppressed by errorDispatchPolicy")
+					}
 					throw WalletError(description: message, code: .trustError)
 				}
 			case .preRegistered: isX509 = false // The selected registered key has verified the JAR.
@@ -266,6 +269,12 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			state: request.state, clientId: resolved.client.id, responseEncryptionSpecification: request.responseEncryptionSpecification)
 		do { _ = try await openId4Vp.dispatch(error: error, details: details) }
 		catch { logger.error("Failed to dispatch error response: \(error.localizedDescription)") }
+	}
+
+	func dispatchUnsatisfiableRequest() async {
+		guard let resolved = resolvedRequestData else { return }
+		await dispatchRequestError(ValidationError.negativeConsent, resolved: resolved)
+		resolvedRequestData = nil
 	}
 
 	private func handleRequestData(_ rrd: ResolvedRequestData) async throws -> [UserRequestInfo] {
