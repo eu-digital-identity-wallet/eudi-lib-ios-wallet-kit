@@ -787,6 +787,8 @@ let logger = Logger(label: "com.example.BestExampleApp.main")
 logger.info("Hello World!")
 ```
 
+On iOS, set `osLogSubsystem` on the first `EudiWalletConfiguration` to stream diagnostics to Console. To see private fields in new logs, set `OSLogPreferences → <subsystem> → OpenId4VCI → Enable-Private-Data` to `true` in the host app’s Debug `Info.plist`. Use your configured subsystem and the category you want to inspect. Relaunch the app and filter by subsystem in Console. [Record private log data](https://developer.apple.com/forums/thread/705810) · [View logs in Console](https://developer.apple.com/documentation/os/viewing-log-messages)
+
 ## Reference
 Detailed documentation is provided in the DocC documentation [here](https://eu-digital-identity-wallet.github.io/eudi-lib-ios-wallet-kit/documentation/eudiwalletkit/) 
 

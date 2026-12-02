@@ -40,6 +40,8 @@ Set ``EudiWalletConfiguration/osLogSubsystem`` on the first wallet configuration
 let config = EudiWalletConfiguration(logFileName: "wallet.log", osLogSubsystem: "com.example.wallet")
 ```
 
+To see private fields in new logs, set `OSLogPreferences → com.example.wallet → OpenId4VCI → Enable-Private-Data` to `true` in the host app’s Debug `Info.plist`. Use your configured subsystem and the category you want to inspect. Relaunch the app and filter by subsystem in Console. [Record private log data](https://developer.apple.com/forums/thread/705810) · [View logs in Console](https://developer.apple.com/documentation/os/viewing-log-messages)
+
 ### Device signature algorithm
 
 Set ``EudiWalletConfiguration/deviceAlgorithm`` to select the COSE algorithm for mdoc device signatures in BLE and OpenID4VP presentations. It defaults to `.es256`; use `.esp256` for fully specified P-256 signatures. Device MAC authentication ignores this setting.
