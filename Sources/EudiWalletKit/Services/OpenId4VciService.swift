@@ -66,9 +66,13 @@ public actor OpenId4VciService {
 	public private(set) var wrpIssuerPolicy: WrpRegistrationPolicy?
 	typealias FuncKeyAttestationJWT = @Sendable (_ nonce: String?) async throws -> KeyAttestationJWT
 
-	init(uiCulture: String?, config: OpenId4VciConfiguration, networking: Networking, storage: StorageManager, storageService: any DataStorageService, trustConfig: TrustConfiguration, transactionLogger: (any TransactionLogger)? = nil, localAuthenticationContext: ThreadSafeAuthContext) throws {
-		logger = Logger(label: "OpenId4VCI")
+	static func validateConfiguration(_ config: OpenId4VciConfiguration) throws {
 		guard config.credentialIssuerURL != nil else { throw WalletError(description: "credentialIssuerURL must be set in OpenId4VciConfiguration", code: .internalError) }
+	}
+
+	init(uiCulture: String?, config: OpenId4VciConfiguration, networking: Networking, storage: StorageManager, storageService: any DataStorageService, trustConfig: TrustConfiguration, transactionLogger: (any TransactionLogger)? = nil, localAuthenticationContext: ThreadSafeAuthContext) throws {
+		try Self.validateConfiguration(config)
+		logger = Logger(label: "OpenId4VCI")
 		self.uiCulture = uiCulture
 		self.networking = networking
 		self.localAuthenticationContext = localAuthenticationContext

@@ -47,7 +47,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Trust Mark manager, available when a Trust Mark source is configured.
 	public let trustMarkManager: TrustMarkManager?
 	/// Wallet configuration
-	public var eudiWalletConfig: EudiWalletConfiguration { didSet { try? initializeLogging() } }
+	public var eudiWalletConfig: EudiWalletConfiguration
 	/// Trust configuration describing where trust anchors come from and how trust failures are handled.
 	public var trustConfig: TrustConfiguration {
 		didSet { statusTokenCache = StatusListTokenCache() }
@@ -111,6 +111,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		trustMarkSource: TrustMarkSource? = nil
 	) throws {
 		try Self.validateServiceParams(serviceName: eudiWalletConfig.serviceName)
+		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
+		Self.initializeLogging(eudiWalletConfig)
 		self.eudiWalletConfig = eudiWalletConfig
 		self.trustConfig = trustConfig
 		self.trustMarkManager = trustMarkSource.map { TrustMarkManager(source: $0, networking: networking ?? URLSession.shared) }
@@ -135,7 +137,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: kcSks))
 		}
 		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
-		try? initializeLogging()
 	}
 
 	/// Helper method to return a file URL from a file name.
@@ -172,18 +173,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		try FileManager.default.removeItem(at: logFileURL)
 	}
 
-	private static func shouldBootstrapLoggingSystem() -> Bool {
+	private static func initializeLogging(_ configuration: EudiWalletConfiguration) {
 		loggingBootstrapLock.lock()
 		defer { loggingBootstrapLock.unlock() }
-		guard !didBootstrapLoggingSystem else { return false }
-		didBootstrapLoggingSystem = true
-		return true
-	}
+		guard !didBootstrapLoggingSystem else { return }
 
-	private func initializeLogging() throws {
-		guard Self.shouldBootstrapLoggingSystem() else { return }
-		let logFileName = eudiWalletConfig.logFileName
-		let osLogSubsystem = eudiWalletConfig.osLogSubsystem
+		let logFileName = configuration.logFileName
+		let osLogSubsystem = configuration.osLogSubsystem
 		LoggingSystem.bootstrap { label in
 			var handlers:[LogHandler] = []
 			if _isDebugAssertConfiguration() {
@@ -204,8 +200,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					} catch { fatalError("Logging setup failed: \(error.localizedDescription)") }
 				}
 			#endif
-			return MultiplexLogHandler(handlers)
+			switch handlers.count {
+			case 0: return SwiftLogNoOpLogHandler()
+			case 1: return handlers[0]
+			default: return DynamicMultiplexLogHandler(handlers: handlers)
+			}
 		}
+		didBootstrapLoggingSystem = true
 	}
 
 	/// Register OpenID4VCI services for each configuration.
