@@ -247,9 +247,14 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 		}
 		switch authorization {
 		case .granted(let warnings):
-			wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			wrpVerifierWarnings = typedWarnings
 			wrpVerifierPolicy = await wrpRegistrationValidator.wrpVpRegistrationPolicy
-			if !warnings.isEmpty { logger.warning("WRP registration policy warnings", metadata: ["warnings": "\(String(describing: warnings.mapValues { $0.map(\.violation) }), sensitivity: .public)"]) }
+			if !warnings.isEmpty {
+				logger.warning("WRP registration policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 		case .notGranted(let error):
 			throw WalletError(description: "WRP registration certificate validation failed: \(error.violation)", code: .invalidWrprc)
 		}

@@ -199,8 +199,13 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		openId4Vp = OpenID4VP(walletConfiguration: getWalletConf(), authorizatinRequestResolver: WalletAuthorizationRequestResolver())
 		switch await openId4Vp.authorize(fetcher: Fetcher<String>(session: networking), poster: Poster(session: networking), url: openid4VPURI) {
 		case let .notSecured(data: rrd, warnings):
-			self.wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
-			if !warnings.isEmpty { logger.warning("Policy warnings", metadata: ["warnings": "\(String(describing: warnings.mapValues { $0.map(\.violation) }), sensitivity: .public)"]) }
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			self.wrpVerifierWarnings = typedWarnings
+			if !warnings.isEmpty {
+				logger.warning("Policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 			guard case .redirectUri = rrd.client else { throw WalletError(description: "Not secured request", code: .notSecuredRequest) }
 			let requests = try await handleRequest(rrd)
 			readerAuthenticationStatus = .notApplicable
@@ -216,8 +221,13 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			}
 			throw WalletError(description: "OpenID4VP request error: \(readerCertificateValidationMessage ?? error.errorDescription ?? error.localizedDescription)", code: readerCertificateValidationMessage != nil ? .trustError : Self.walletErrorCode(error), innerError: error)
 		case let .jwt(request: rrd, warnings):
-			self.wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
-			if !warnings.isEmpty { logger.warning("Policy warnings", metadata: ["warnings": "\(String(describing: warnings.mapValues { $0.map(\.violation) }), sensitivity: .public)"]) }
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			self.wrpVerifierWarnings = typedWarnings
+			if !warnings.isEmpty {
+				logger.warning("Policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 			let isX509: Bool
 			switch rrd.client {
 			case .x509SanDns(_, let certificate), .x509Hash(_, let certificate):
