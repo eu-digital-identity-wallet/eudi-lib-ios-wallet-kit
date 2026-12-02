@@ -185,11 +185,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			if _isDebugAssertConfiguration() {
 				handlers.append(StreamLogHandler.standardOutput(label: label))
 			}
-			#if canImport(os)
-			if let osLogSubsystem {
-				handlers.append(OSLogHandler(subsystem: osLogSubsystem, category: label))
-			}
-			#endif
 			#if canImport(UIKit)
 				if let logFileName {
 					do {
@@ -200,10 +195,19 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					} catch { fatalError("Logging setup failed: \(error.localizedDescription)") }
 				}
 			#endif
+			#if canImport(os)
+			if let osLogSubsystem {
+				var osLogHandler = OSLogHandler(subsystem: osLogSubsystem, category: label)
+				if handlers.isEmpty { return osLogHandler }
+				// The multiplexer caches its minimum level. Let OSLog filter its own events.
+				osLogHandler.logLevel = .trace
+				handlers.append(osLogHandler)
+			}
+			#endif
 			switch handlers.count {
 			case 0: return SwiftLogNoOpLogHandler()
 			case 1: return handlers[0]
-			default: return DynamicMultiplexLogHandler(handlers: handlers)
+			default: return MultiplexLogHandler(handlers)
 			}
 		}
 		didBootstrapLoggingSystem = true
