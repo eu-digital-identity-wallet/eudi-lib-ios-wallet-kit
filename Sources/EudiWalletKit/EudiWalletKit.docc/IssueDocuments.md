@@ -249,7 +249,6 @@ Keep the issuance task in the object that coordinates credential offers. When a 
 ```swift
 import EudiWalletKit
 
-@MainActor
 final class OfferIssuanceCoordinator {
     private let wallet: EudiWallet
     private var issuanceTask: Task<Void, Never>?
