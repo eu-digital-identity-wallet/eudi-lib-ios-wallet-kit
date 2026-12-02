@@ -25,6 +25,9 @@ import StatiumSwift
 import SwiftCBOR
 import Logging
 import SensitivityAttribute
+#if canImport(os)
+import OSLogHandler
+#endif
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -188,7 +191,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			}
 			#if canImport(os)
 			if let osLogSubsystem {
-				handlers.append(WalletOSLogHandler(subsystem: osLogSubsystem, category: label))
+				handlers.append(OSLogHandler(subsystem: osLogSubsystem, category: label))
 			}
 			#endif
 			#if canImport(UIKit)
