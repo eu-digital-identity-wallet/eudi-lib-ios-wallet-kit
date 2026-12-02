@@ -31,6 +31,7 @@ let package = Package(
 			dependencies: [
 				.product(name: "Logging", package: "swift-log"),
 				.product(name: "OSLogHandler", package: "swift-log-oslog"),
+				.product(name: "SensitivityAttribute", package: "swift-log-oslog"),
 				.product(name: "MdocDataTransfer18013", package: "eudi-lib-ios-iso18013-data-transfer"),
 				.product(name: "WalletStorage", package: "eudi-lib-ios-wallet-storage"),
 				.product(name: "OpenID4VP", package: "eudi-lib-ios-openid4vp-swift"),

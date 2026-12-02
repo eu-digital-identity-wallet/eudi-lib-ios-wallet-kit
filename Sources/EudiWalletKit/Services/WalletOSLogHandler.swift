@@ -17,6 +17,7 @@ limitations under the License.
 #if canImport(os)
 import Logging
 import OSLogHandler
+import SensitivityAttribute
 
 struct WalletOSLogHandler: LogHandler {
 	private var handler: OSLogHandler
@@ -47,10 +48,10 @@ struct WalletOSLogHandler: LogHandler {
 
 	func log(event: LogEvent) {
 		// Wallet messages can contain credential and protocol details. Apple's backend
-		// publishes message text and keeps untagged metadata private.
+		// publishes message text and keeps sensitive metadata private.
 		var event = event
 		var metadata = event.metadata ?? [:]
-		metadata["wallet.message"] = .string(event.message.description)
+		metadata["wallet.message"] = "\(event.message.description, sensitivity: .sensitive)"
 		event.metadata = metadata
 		event.message = "\(event.file):\(event.line)"
 		handler.log(event: event)
