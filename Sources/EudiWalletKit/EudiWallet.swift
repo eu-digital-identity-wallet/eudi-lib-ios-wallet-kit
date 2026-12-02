@@ -25,9 +25,6 @@ import StatiumSwift
 import SwiftCBOR
 import Logging
 import SensitivityAttribute
-#if canImport(os)
-import OSLogHandler
-#endif
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -178,37 +175,27 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		defer { loggingBootstrapLock.unlock() }
 		guard !didBootstrapLoggingSystem else { return }
 
+		#if canImport(UIKit)
 		let logFileName = configuration.logFileName
+		#endif
 		let osLogSubsystem = configuration.osLogSubsystem
 		LoggingSystem.bootstrap { label in
-			var handlers:[LogHandler] = []
-			if _isDebugAssertConfiguration() {
-				handlers.append(StreamLogHandler.standardOutput(label: label))
-			}
+			let fileHandler: FileLogHandler?
 			#if canImport(UIKit)
 				if let logFileName {
 					do {
 						let logFileURL = try Self.getLogFileURL(logFileName)
 						guard let logFileURL else { throw WalletError(description: "Cannot create URL for file name \(logFileName)", code: .fileAccessError) }
-						let fileLogger = try FileLogging(to: logFileURL)
-						handlers.append(FileLogHandler(label: label, fileLogger: fileLogger))
+						fileHandler = try FileLogHandler(label: label, localFile: logFileURL)
 					} catch { fatalError("Logging setup failed: \(error.localizedDescription)") }
-				}
+				} else { fileHandler = nil }
+			#else
+				fileHandler = nil
 			#endif
-			#if canImport(os)
-			if let osLogSubsystem {
-				var osLogHandler = OSLogHandler(subsystem: osLogSubsystem, category: label)
-				if handlers.isEmpty { return osLogHandler }
-				// The multiplexer caches its minimum level. Let OSLog filter its own events.
-				osLogHandler.logLevel = .trace
-				handlers.append(osLogHandler)
-			}
-			#endif
-			switch handlers.count {
-			case 0: return SwiftLogNoOpLogHandler()
-			case 1: return handlers[0]
-			default: return MultiplexLogHandler(handlers)
-			}
+			return WalletLogHandlerFactory.make(
+				label: label, osLogSubsystem: osLogSubsystem,
+				includeStandardOutput: _isDebugAssertConfiguration(), fileHandler: fileHandler
+			)
 		}
 		didBootstrapLoggingSystem = true
 	}
