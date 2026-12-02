@@ -371,7 +371,11 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 					verifierInfo: verifierInfoRequested?.1,
 					requestName: requestName
 				)
-				logger.info("Resolved verifier-requested items", metadata: ["requested.items": "\(String(describing: requestItems.mapValues { $0.mapValues { $0.map(\.elementIdentifier) } }), sensitivity: .sensitive)"])
+				let requestedItems = requestItems.mapValues { $0.mapValues { $0.map(\.elementIdentifier) } }
+				logger.info("Resolved verifier-requested items", metadata: [
+					"query.paths": "\(String(describing: Array(requestedItems.values)), sensitivity: .public)",
+					"requested.items": "\(String(describing: requestedItems), sensitivity: .sensitive)"
+				])
 				result.readerAuthResults = ["": rar]
 				results.append(result)
 			}

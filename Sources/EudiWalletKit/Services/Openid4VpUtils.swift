@@ -73,7 +73,7 @@ class OpenId4VpUtils {
 			let formatRequested: DocDataFormat = credQuery.dataFormat
 			for docType in credQuery.docTypesOrVcts {
 				if !idsToDocTypes.values.contains(docType) {logger?.warning("Requested document type is unsupported", metadata: [
-					"document.type": "\(String(describing: docType), sensitivity: .sensitive)",
+					"document.type": "\(String(describing: docType), sensitivity: .public)",
 					"supported.types": "\(String(describing: idsToDocTypes.values), sensitivity: .sensitive)"
 				])}
 				inputDescriptorMap[docType] = credQuery.id.value; formatsRequested[docType] = formatRequested
@@ -221,7 +221,7 @@ class OpenId4VpUtils {
 		let allPaths = Array(allPathsDict.keys)
 		print(allPaths.map { p in p.value.map { $0.description } })
 		let query = Set(requestItems.map(\.claimPath)) 
-		logger.info("Parsed DCQL query paths", metadata: ["query.paths": "\(String(describing: query.map { $0.value.map(\.description) }), sensitivity: .sensitive)"])
+		logger.info("Parsed DCQL query paths", metadata: ["query.paths": "\(String(describing: query.map { $0.value.map(\.description) }), sensitivity: .public)"])
 		let presentedSdJwt = try sdJwt.present(query: query)
 		guard let presentedSdJwt else { return nil }
 		let digestCreator = DigestCreator(hashingAlgorithm: hashingAlg)
@@ -383,7 +383,7 @@ extension OpenId4VpUtils {
 					lastError = error
 					logger.warning("Credential does not satisfy query", metadata: [
 						"credential.id": "\(String(describing: credId), sensitivity: .sensitive)",
-						"query.id": "\(String(describing: credQuery.id.value), sensitivity: .sensitive)",
+						"query.id": "\(String(describing: credQuery.id.value), sensitivity: .public)",
 						"error": "\(error.localizedDescription, sensitivity: .sensitive)"
 					])
 					// continue trying other credentials that match the docType
@@ -495,7 +495,7 @@ extension OpenId4VpUtils {
 		}
 		if resultDict.isEmpty {
 			let notFoundCred = dcql.credentials.first { c in credentialQueryResults[c.id]?.isEmpty != false }
-			if let notFoundCred {logger.warning("No matching credential found for format \(notFoundCred.format)", metadata: ["credential.types": "\(notFoundCred.docTypesOrVcts.joined(separator: ", "), sensitivity: .sensitive)"])}
+			if let notFoundCred {logger.warning("No matching credential found for format \(notFoundCred.format)", metadata: ["credential.types": "\(notFoundCred.docTypesOrVcts.joined(separator: ", "), sensitivity: .public)"])}
 			throw lastError ?? WalletError(description: "DCQL query could not be satisfied", code: .dcqlQueryNotSatisfied)
 		}
 		return resultDict
