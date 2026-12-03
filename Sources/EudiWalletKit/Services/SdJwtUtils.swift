@@ -23,6 +23,7 @@ import SensitivityAttribute
 import eudi_lib_sdjwt_swift
 import SwiftyJSON
 import OpenID4VCI
+import protocol OpenID4VCI.Networking
 import struct OpenID4VP.ClaimPath
 import enum OpenID4VP.ClaimPathElement
 import JOSESwift
@@ -213,5 +214,17 @@ public final class SdJwtUtils {
 			}
 			return ECPublicKey(crv: curve, x: x, y: y)
 		}
+	}
+}
+
+struct SdJwtIssuerNetworking: eudi_lib_sdjwt_swift.Networking {
+	let networking: any Networking
+
+	func data(from url: URL) async throws -> (Data, URLResponse) {
+		try await networking.data(from: url)
+	}
+
+	func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+		try await networking.data(for: request)
 	}
 }
