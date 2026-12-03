@@ -466,6 +466,50 @@ struct EudiWalletKitTests {
 		try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [publicKeyData])
 	}
 
+	@Test("SD-JWT issuer metadata and JWKS use the wallet's networking client")
+	func testSdJwtIssuerMetadataUsesWalletNetworking() async throws {
+		let issuerURL = "https://issuer.example/tenant"
+		let metadataURL = try #require(URL(string: "https://issuer.example/.well-known/jwt-vc-issuer/tenant"))
+		let jwksURL = try #require(URL(string: "https://issuer.example/keys"))
+		let signingKey = P256.Signing.PrivateKey()
+		let coordinates = signingKey.publicKey.x963Representation.dropFirst()
+		let x = coordinates.prefix(32)
+		let y = coordinates.suffix(32)
+		let jwk = ["kty": "EC", "crv": "P-256", "x": x.base64URLEncodedString(), "y": y.base64URLEncodedString()]
+		let networking = SdJwtIssuerTestNetworking(responses: [
+			metadataURL: try JSONSerialization.data(withJSONObject: ["issuer": issuerURL, "jwks_uri": jwksURL.absoluteString]),
+			jwksURL: try JSONSerialization.data(withJSONObject: ["keys": [jwk]])
+		])
+		#if canImport(EudiEtsi1196x2)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+		#else
+		let trustConfig = TrustConfiguration(rootIaca: [])
+		#endif
+		let wallet = try EudiWallet(
+			eudiWalletConfig: EudiWalletConfiguration(serviceName: "test.sd-jwt-networking"),
+			trustConfig: trustConfig, storageService: TestDataStorageService(), networking: networking
+		)
+		let service = try wallet.registerOpenId4VciService(
+			name: UUID().uuidString, config: OpenId4VciConfiguration(credentialIssuerURL: issuerURL)
+		)
+
+		let docType = "urn:eu:europa:ec:eudi:pid:1"
+		let header = Data(#"{"alg":"ES256","typ":"dc+sd-jwt"}"#.utf8).base64URLEncodedString()
+		let payload = try JSONSerialization.data(withJSONObject: [
+			"iss": issuerURL, "vct": docType, "_sd_alg": "sha-256", "cnf": ["jwk": jwk]
+		]).base64URLEncodedString()
+		let signingInput = "\(header).\(payload)"
+		let signature = try signingKey.signature(for: Data(signingInput.utf8)).rawRepresentation.base64URLEncodedString()
+		let document = WalletStorage.Document(
+			id: UUID().uuidString, docType: docType, docDataFormat: .sdjwt,
+			data: Data("\(signingInput).\(signature)~".utf8), docKeyInfo: nil,
+			createdAt: .now, metadata: nil, displayName: nil, status: .issued
+		)
+		let publicKey = CoseKey(x: Array(x), y: Array(y), crv: .P256)
+		try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [Data(publicKey.encode(options: CBOROptions()))])
+		#expect(await networking.requests == [metadataURL, jwksURL])
+	}
+
 	// Re-enable after replacing sjwt-pid-python.txt; it expired on 2026-09-09 at 23:00 UTC.
 	@Test("Issued SD-JWT PID credential validation", .disabled("SD-JWT PID fixture expired on 2026-09-09"))
 	func testValidateIssuedSdJwtCredential() async throws {
@@ -778,6 +822,26 @@ final class RecordingWalletAttestationsProvider: WalletAttestationsProvider, @un
 			return try publicKey.thumbprint(algorithm: .SHA256)
 		}, nonce)
 		return Self.attestation
+	}
+}
+
+private actor SdJwtIssuerTestNetworking: NetworkingProtocol {
+	let responses: [URL: Data]
+	private(set) var requests: [URL] = []
+
+	init(responses: [URL: Data]) {
+		self.responses = responses
+	}
+
+	func data(from url: URL) async throws -> (Data, URLResponse) {
+		requests.append(url)
+		let data = try #require(responses[url])
+		let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+		return (data, response)
+	}
+
+	func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+		try await data(from: #require(request.url))
 	}
 }
 

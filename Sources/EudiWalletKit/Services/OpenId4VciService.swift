@@ -1508,7 +1508,7 @@ public actor OpenId4VciService {
 			try await validateSdJwtIssuerTrust(x5cChain: x5cChain, docType: document.docType)
 			issuerKey = try getIssuerKey(from: x5cChain)
 		} else {
-			let metadataFetcher = SdJwtVcIssuerMetaDataFetcher(session: URLSession.shared)
+			let metadataFetcher = SdJwtVcIssuerMetaDataFetcher(session: SdJwtIssuerNetworking(networking: networking))
 			let metadata = try await metadataFetcher.fetchIssuerMetaData(issuer: expectedIssuer)
 			// A kid is recommended, not required (SD-JWT VC, JWT VC Issuer Metadata).
 			issuerKey = try SdJwtIssuerKeySelector.select(
