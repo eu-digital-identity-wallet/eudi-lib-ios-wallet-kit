@@ -20,6 +20,7 @@ import struct MdocDataModel18013.StatusList
 import enum StatiumSwift.CredentialStatus
 import OpenID4VCI
 import Logging
+import SensitivityAttribute
 import struct OpenID4VCI.PolicyViolation
 
 typealias WrprcStatusCheck = @Sendable (StatusList, TrustConfiguration) async throws -> CredentialStatus
@@ -98,7 +99,7 @@ public actor WrpVciRegistrationValidator {
 			let reason: RegistrationFailureReason = .wrpacDecodingFailed
 			let violation = RegistrationPolicyViolation(reason: reason, message: error.localizedDescription)
 			wrpVciWarnings["", default: []].append(violation)
-			Self.logger.error("Error in validate registration certificate: \(error)")
+			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 			let policyViolation = PolicyViolation(error.localizedDescription)
 			return trustConfig.wrprcVciTrustPolicy == .enforce ?
 				.notGranted(error: policyViolation) :
@@ -242,7 +243,7 @@ extension WrpVciRegistrationValidator {
 		let (isValid, reason) = try await x5cVerifyJwtOrCwt.validateTrust(wrprcToken, trustValidator: trustConfig.registrationTrustManager)
 		if !isValid {
 			let message = "\(wrprcToken.format.rawValue) trust error: \(reason ?? "")"
-			Self.logger.warning("\(message)")
+			Self.logger.warning("Registration certificate trust error", metadata: ["reason": "\(reason ?? "", sensitivity: .sensitive)"])
 			warnings.append(RegistrationPolicyViolation(reason: .trustError, message: message))
 		}
 		#endif

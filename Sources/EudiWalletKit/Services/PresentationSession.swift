@@ -17,6 +17,7 @@ limitations under the License.
 import Foundation
 import SwiftUI
 import Logging
+import SensitivityAttribute
 import MdocDataModel18013
 import MdocDataTransfer18013
 import WalletStorage
@@ -123,7 +124,7 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 						let sdJwtElements = signedSdJwt.extractSdJwtElements(docId: docId, vct: docType, displayName: docPresentInfo.displayName, docClaims: docPresentInfo.docClaims, itemsRequested: sdItemsRequested)
 						guard let sdJwtElements else { continue }
 						disclosedElements.append(.sdJwt(sdJwtElements))
-					default: logger.error("Unsupported format \(docPresentInfo.docDataFormat) for \(docId)")
+					default: logger.error("Unsupported format \(docPresentInfo.docDataFormat)", metadata: ["document.id": "\(docId, sensitivity: .sensitive)"])
 				}
 			}
 			let authResult = request.defaultReaderAuthResult

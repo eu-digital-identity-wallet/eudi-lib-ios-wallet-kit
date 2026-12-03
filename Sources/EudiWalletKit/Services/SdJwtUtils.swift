@@ -19,6 +19,7 @@ import MdocDataModel18013
 import WalletStorage
 import CryptoKit
 import Logging
+import SensitivityAttribute
 import eudi_lib_sdjwt_swift
 import SwiftyJSON
 import OpenID4VCI
@@ -87,7 +88,7 @@ public final class SdJwtUtils {
 			guard let paylodData = Data(base64URLEncoded: payload), let payload = try? JSON(data: paylodData) else { logger.error("Failed to base64url decode payload"); return nil }
 			hashingAlg = try payload.extractDigestAlgorithm()
 			recreatedClaims = resolveNestedSdClaims(result.recreatedClaims, disclosures: sdJwt.disclosures, hashingAlg: hashingAlg ?? "sha-256", visit: visit)
-		} catch { logger.error("Failed to recreate claims from SDJWT: \(error)") }
+		} catch { logger.error("Failed to recreate claims from SDJWT", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"]) }
 		guard let recreatedClaims, let hashingAlg else { return nil }
 		return (recreatedClaims, hashingAlg)
 	}
