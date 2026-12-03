@@ -347,3 +347,13 @@ let reissued = try await wallet.reissueDocument(
     backgroundOnly: true,
 )
 ```
+
+#### Authorization lifetime
+
+A reissuance that refreshes the stored tokens gets new credentials under the same authorization. Use `getAuthorizationLifetime(documentId:)` to read when that authorization was obtained and, if the issuer sent `authorization_expires_in` in the token response, when it ends. The lifetime is kept when the document is reissued, or its deferred credential is fetched, with refreshed tokens, and is replaced only when the issuer authorizes again. It is `nil` for documents issued without a refresh token and for documents stored before the lifetime was kept.
+
+```swift
+if let lifetime = try await wallet.getAuthorizationLifetime(documentId: document.id) {
+    print("Authorized on \(lifetime.issuedAt), until \(lifetime.expiresAt.map(String.init(describing:)) ?? "unknown")")
+}
+```

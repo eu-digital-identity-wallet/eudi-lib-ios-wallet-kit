@@ -322,6 +322,18 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return docMetadata
 	}
 
+	/// Returns the lifetime of the authorization behind a document's refresh token.
+	///
+	/// Documents issued in a batch get new credentials with the refresh token, so the validity of the credential stored at a
+	/// given time says little about the document. The authorization's lifetime does not change on reissuance with refreshed
+	/// tokens, so wallets can show it instead.
+	/// - Parameter documentId: The document identifier.
+	/// - Returns: The lifetime, or `nil` if the document was issued without a refresh token or stored before lifetimes were kept.
+	/// - Throws: If document metadata is not found.
+	public func getAuthorizationLifetime(documentId: WalletStorage.Document.ID) async throws -> AuthorizationLifetime? {
+		try await getDocumentMetadata(documentId: documentId).storedAuthorizationLifetime
+	}
+
 	/// Returns stored credential options for a previously issued document.
 	/// - Parameter documentId: The document identifier.
 	/// - Returns: The credential options persisted in document metadata.
