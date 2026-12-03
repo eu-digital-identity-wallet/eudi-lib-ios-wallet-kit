@@ -237,6 +237,8 @@ The `allowPlainJwtProof` property controls which credential proof types the wall
 
 The `requireDpop` property controls whether issuance should halt when DPoP is not available. The `issuerMetadataPolicy` property controls signed metadata handling per issuer (`.ignoreSigned` or `.requireSigned`). The `dpopKeyOptions` property allows you to specify key generation parameters for DPoP keys, including the secure area, curve type and user authentication options.
 
+The `rejectMissingMandatoryClaims` property controls what the wallet does with an issued credential that misses a claim with `mandatory: true` in the issuer metadata. It defaults to `false`, which stores the credential. With `true`, the wallet does not store the credential, and issuance fails with `WalletError` code `.issuanceRequestFailed`.
+
 ### OAuth 2.0 Attestation-Based Client Authentication
 
 The wallet supports OAuth 2.0 Attestation-Based Client Authentication as defined in [RFC 9449](https://datatracker.ietf.org/doc/html/rfc9449). This provides a mechanism for wallet applications to prove possession of cryptographic keys bound to wallet and key attestations.
