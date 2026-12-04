@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Reject an issued credential whose doc type (mdoc) or `vct` (SD-JWT VC) differs from the requested credential configuration. Every credential of a batch is checked; on a mismatch nothing is stored and issuance fails with `WalletError` code `.issuanceRequestFailed`.
+
 - Unlock presentation keys after the request is received, and only for the documents that the request can use. Before, `startQrEngagement` called `SecureArea.unlockKey(id:)` for each stored document. Now OpenID4VP unlocks the documents that match the query, and BLE unlocks the documents that have a requested document type. Each request unlocks its keys again. An SD-JWT VC key is unlocked one time for each request, not two times.
 
 - Synchronize shared issuer and authorization-server metadata caches across OpenID4VCI service actors, including cache clearing.

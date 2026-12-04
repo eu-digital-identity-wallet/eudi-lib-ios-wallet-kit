@@ -1357,6 +1357,7 @@ public actor OpenId4VciService {
 				issuedNotificationId = notificationId
 				issuedAuthorizedRequest = authorized
 				guard dataPairs.first != nil else { throw WalletError(description: "Empty issued data array", code: .internalError) }
+				try Self.validateIssuedCredentialTypes(dataPairs.map(\.data), format: format, configuration: cc)
 				dataToSave = issueOutcome.getDataToSave(index: 0, format: format)
 				docMetadata = cc.convertToDocMetadata(authorized: authorized, lifetimeSource: lifetimeSource, keyOptions: issueReq.keyOptions, credentialOptions: issueReq.credentialOptions)
 				let docTypeOrVctOrScope = docType ?? cc.docType ?? cc.scope ?? ""
@@ -1475,6 +1476,17 @@ public actor OpenId4VciService {
 				issued: 0, credentialIdentifiers: details.credentialIdentifier,
 				issuerName: details.interactingPartyName?.content,
 				errorMessage: error.localizedDescription)
+		}
+	}
+
+	/// Checks that each issued credential has the doc type or vct of the requested credential configuration.
+	static func validateIssuedCredentialTypes(_ credentials: [Data], format: DocDataFormat, configuration: CredentialConfiguration) throws {
+		guard let requestedType = format == .cbor ? configuration.docType : configuration.vct else { return }
+		for credential in credentials {
+			let issuedType: String? = try format == .cbor ? IssuerSigned(data: [UInt8](credential)).issuerAuth.mso.docType : SdJwtUtils.getVctFromSdJwt(docData: credential)
+			guard issuedType == requestedType else {
+				throw WalletError(description: "Issued credential type \"\(issuedType ?? "")\" does not match the requested type \"\(requestedType)\"", code: .issuanceRequestFailed)
+			}
 		}
 	}
 
