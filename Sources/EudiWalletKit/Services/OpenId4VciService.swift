@@ -609,6 +609,13 @@ public actor OpenId4VciService {
 	@discardableResult func reissueDocument(documentId: WalletStorage.Document.ID, docMetadata: DocMetadata, authorized: AuthorizedRequest? = nil, credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
 		let (credentialConfigurations, offer) = try await buildCredentialOffer(for: [.identifier(docMetadata.configurationIdentifier)])
 		let credentialConfiguration = credentialConfigurations.first!
+		// Keep the document when the issuer changed the format or type of its credential config
+		if let document = storage.getDocumentModel(id: documentId) {
+			let configurationType = credentialConfiguration.format == .cbor ? credentialConfiguration.docType : credentialConfiguration.vct
+			guard credentialConfiguration.format == document.docDataFormat, configurationType == document.docType else {
+				throw WalletError(description: "Reissuance not possible: credential configuration \(docMetadata.configurationIdentifier) is \(configurationType ?? "") (\(credentialConfiguration.format)), document \(documentId) is \(document.docType) (\(document.docDataFormat))", code: .unsupportedCredentialConfiguration)
+			}
+		}
 		let offerUri = UUID().uuidString
 		Self.cacheCredentialOffer(offer, for: offerUri)
 		let docTypes = [makeOfferedDocModel(from: credentialConfiguration, credentialOptions: credentialOptions, keyOptions: keyOptions)]
