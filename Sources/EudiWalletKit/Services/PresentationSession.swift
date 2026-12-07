@@ -181,8 +181,8 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 
 	@MainActor
 	func setError(_ description: String, localizationKey: String? = nil, code: WalletError.Code, innerError: Error? = nil) {
-		status = .error
 		uiError = WalletError(description: description, localizationKey: localizationKey, code: code, innerError: innerError)
+		status = .error
 	}
 
 	/// Receive request from verifer
