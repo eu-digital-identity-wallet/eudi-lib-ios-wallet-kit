@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 import MdocDataModel18013
@@ -149,6 +150,22 @@ struct PresentationSessionCoverageTests {
         #expect(service.disconnectCalls == 1)
         #expect(session.status == .error)
         #expect(session.uiError?.description == "lost connection")
+    }
+
+    @Test("Sets uiError before status subscribers see the error status")
+    @MainActor
+    func uiErrorIsSetBeforeErrorStatus() {
+        let session = makeSession(service: SessionPresentationService(), documents: [:])
+        var errorSeenBySubscriber: WalletError?
+        let cancellable = session.$status.sink { status in
+            if status == .error { errorSeenBySubscriber = session.uiError }
+        }
+
+        session.setError("Dispatch rejected", code: .internalError)
+        cancellable.cancel()
+
+        #expect(errorSeenBySubscriber?.description == "Dispatch rejected")
+        #expect(errorSeenBySubscriber?.code == .internalError)
     }
 
     private func userRequest(for docType: String, issuedInfo: DocPresentInfo) -> UserRequestInfo {

@@ -29,6 +29,7 @@ import protocol OpenID4VP.Networking
 import eudi_lib_sdjwt_swift
 import JOSESwift
 import Logging
+import SensitivityAttribute
 import X509
 import struct OpenID4VP.ClaimPath
 import enum OpenID4VP.ClaimPathElement
@@ -198,25 +199,35 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		openId4Vp = OpenID4VP(walletConfiguration: getWalletConf(), authorizatinRequestResolver: WalletAuthorizationRequestResolver())
 		switch await openId4Vp.authorize(fetcher: Fetcher<String>(session: networking), poster: Poster(session: networking), url: openid4VPURI) {
 		case let .notSecured(data: rrd, warnings):
-			self.wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
-			if !warnings.isEmpty { logger.warning("Policy warnings: \(warnings.mapValues{$0.map(\.violation)})") }
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			self.wrpVerifierWarnings = typedWarnings
+			if !warnings.isEmpty {
+				logger.warning("Policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 			guard case .redirectUri = rrd.client else { throw WalletError(description: "Not secured request", code: .notSecuredRequest) }
 			let requests = try await handleRequest(rrd)
 			readerAuthenticationStatus = .notApplicable
 			return requests
 		case .invalidResolution(error: let error, dispatchDetails: let details):
-			logger.error("Invalid resolution: \(error.errorDescription ?? error.localizedDescription)")
+			logger.error("Invalid authorization request resolution", metadata: ["error": "\(error.errorDescription ?? error.localizedDescription, sensitivity: .sensitive)"])
 			if let details {
-				logger.error("Details: \(details)")
+				logger.error("Authorization request resolution details", metadata: ["details": "\(String(describing: details), sensitivity: .sensitive)"])
 				do {
 					let outcome = try await openId4Vp.dispatch(error: error, details: details)
 					if case .rejected = outcome { logger.warning("Verifier rejected error response") }
-				} catch { logger.error("Failed to dispatch error response: \(error.localizedDescription)") }
+				} catch { logger.error("Failed to dispatch error response", metadata: ["error": "\(error.localizedDescription, sensitivity: .sensitive)"]) }
 			}
 			throw WalletError(description: "OpenID4VP request error: \(readerCertificateValidationMessage ?? error.errorDescription ?? error.localizedDescription)", code: readerCertificateValidationMessage != nil ? .trustError : Self.walletErrorCode(error), innerError: error)
 		case let .jwt(request: rrd, warnings):
-			self.wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
-			if !warnings.isEmpty { logger.warning("Policy warnings: \(warnings.mapValues{$0.map(\.violation)})") }
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			self.wrpVerifierWarnings = typedWarnings
+			if !warnings.isEmpty {
+				logger.warning("Policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 			let isX509: Bool
 			switch rrd.client {
 			case .x509SanDns(_, let certificate), .x509Hash(_, let certificate):
@@ -226,8 +237,11 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 					validatedCertificate == certificate else {
 					let message = "Required reader certificate authentication was not established"
 					readerCertificateValidationMessage = message
-					// tells the verifier it is not trusted
-					await dispatchRequestError(ValidationError.untrustedCertificateChain(message), resolved: rrd)
+					if openID4VpConfig.errorDispatchPolicy == .allClients {
+						await dispatchRequestError(ValidationError.untrustedCertificateChain(message), resolved: rrd)
+					} else {
+						logger.info("Error response to unauthenticated verifier suppressed by errorDispatchPolicy")
+					}
 					throw WalletError(description: message, code: .trustError)
 				}
 			case .preRegistered: isX509 = false // The selected registered key has verified the JAR.
@@ -265,7 +279,13 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		let details = ErrorDispatchDetails(responseMode: request.responseMode, nonce: request.nonce,
 			state: request.state, clientId: resolved.client.id, responseEncryptionSpecification: request.responseEncryptionSpecification)
 		do { _ = try await openId4Vp.dispatch(error: error, details: details) }
-		catch { logger.error("Failed to dispatch error response: \(error.localizedDescription)") }
+		catch { logger.error("Failed to dispatch error response", metadata: ["error": "\(error.localizedDescription, sensitivity: .sensitive)"]) }
+	}
+
+	func dispatchUnsatisfiableRequest() async {
+		guard let resolved = resolvedRequestData else { return }
+		await dispatchRequestError(ValidationError.negativeConsent, resolved: resolved)
+		resolvedRequestData = nil
 	}
 
 	private func handleRequestData(_ rrd: ResolvedRequestData) async throws -> [UserRequestInfo] {
@@ -289,7 +309,13 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		sessionTranscript = SessionTranscript(handOver: OpenId4VpUtils.generateOpenId4VpHandover(clientId: resolvedClientId, responseUri: responseUri, nonce: vpNonce, jwkThumbprint: jwkThumbprint?.byteArray))
 		transactionData = vp.transactionData
 		verifierInfo = vp.verifierInfo
-		logger.info("Session Transcript: \(sessionTranscript.encode().toHexString()), for clientId: \(vp.client.id), responseUri: \(responseUri), nonce: \(vp.nonce), mdocGeneratedNonce: \(mdocGeneratedNonce!)")
+		logger.info("Created presentation session transcript", metadata: [
+			"session.transcript": "\(sessionTranscript.encode().toHexString(), sensitivity: .sensitive)",
+			"client.id": "\(String(describing: vp.client.id), sensitivity: .sensitive)",
+			"response.uri": "\(String(describing: responseUri), sensitivity: .sensitive)",
+			"nonce": "\(String(describing: vp.nonce), sensitivity: .sensitive)",
+			"mdoc.nonce": "\(mdocGeneratedNonce ?? "", sensitivity: .sensitive)"
+		])
 		// Only DCQL supported now
 		if case let .byDigitalCredentialsQuery(dcql) = vp.presentationQuery {
 			self.dcql = dcql
@@ -355,7 +381,11 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 					verifierInfo: verifierInfoRequested?.1,
 					requestName: requestName
 				)
-				logger.info("Verifier requested items: \(requestItems.mapValues { $0.mapValues { ar in ar.map(\.elementIdentifier) } })")
+				let requestedItems = requestItems.mapValues { $0.mapValues { $0.map(\.elementIdentifier) } }
+				logger.info("Resolved verifier-requested items", metadata: [
+					"query.paths": "\(String(describing: Array(requestedItems.values)), sensitivity: .public)",
+					"requested.items": "\(String(describing: requestedItems), sensitivity: .sensitive)"
+				])
 				result.readerAuthResults = ["": rar]
 				results.append(result)
 			}
@@ -482,7 +512,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			throw WalletError(description: error.localizedDescription, code: .invalidTransactionData, innerError: error)
 		}
 		zkpDocumentIds = [String]()
-		logger.info("Openid4vp request items: \(itemsToSend.mapValues { $0.mapValues { ar in ar.map(\.elementIdentifier) } })")
+		logger.info("Prepared OpenID4VP response items", metadata: ["response.items": "\(String(describing: itemsToSend.mapValues { $0.mapValues { $0.map(\.elementIdentifier) } }), sensitivity: .sensitive)"])
 		try await unlockKeys(ids: itemsToSend.keys)
 		// tuples of inputDescriptor-id, docId and verifiable presentation
 		// the inputDescriptor-id is used to identify the input descriptor in the presentation submission
@@ -612,7 +642,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		self.certificateChain = certsData
 		self.readerCertificateAccepted = isValid || self.trustConfig.readerTrustPolicy == .warning
 		if !isValid && self.readerCertificateAccepted {
-			self.logger.warning("Reader certificate chain is not trusted; proceeding under readerTrustPolicy=.warning: \(self.readerCertificateValidationMessage ?? "Unknown trust failure")")
+			self.logger.warning("Reader certificate chain is not trusted; proceeding under readerTrustPolicy=.warning", metadata: ["reason": "\(self.readerCertificateValidationMessage ?? "Unknown trust failure", sensitivity: .sensitive)"])
 		}
 		return self.readerCertificateAccepted
 	}

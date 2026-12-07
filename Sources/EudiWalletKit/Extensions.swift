@@ -16,6 +16,7 @@ limitations under the License.
 Created on 09/11/2023
 */
 import Foundation
+import SensitivityAttribute
 import OpenID4VCI
 import struct OpenID4VP.ClaimPath
 import MdocDataModel18013
@@ -198,11 +199,13 @@ struct AuthorizedRequestData: Codable {
 	let accessToken: IssuanceAccessToken
 	let refreshToken: IssuanceRefreshToken?
 	let timeStamp: TimeInterval
+	let authorizationLifetime: AuthorizationLifetime?
 
-	init(from authorized: AuthorizedRequest) {
+	init(from authorized: AuthorizedRequest, lifetimeSource: AuthorizationLifetimeSource = .authorization) {
 		self.accessToken = authorized.accessToken
 		self.refreshToken = authorized.refreshToken
 		self.timeStamp = authorized.timeStamp
+		self.authorizationLifetime = lifetimeSource.lifetime(for: authorized)
 	}
 
 	func toAuthorizedRequest() -> AuthorizedRequest {
@@ -211,15 +214,21 @@ struct AuthorizedRequestData: Codable {
 }
 
 extension CredentialConfiguration {
-	func convertToDocMetadata(authorized: AuthorizedRequest? = nil, keyOptions: KeyOptions? = nil, credentialOptions: CredentialOptions? = nil) -> DocMetadata {
+	func convertToDocMetadata(authorized: AuthorizedRequest? = nil, lifetimeSource: AuthorizationLifetimeSource = .authorization, keyOptions: KeyOptions? = nil, credentialOptions: CredentialOptions? = nil) -> DocMetadata {
 		let claimMetadata = claims.map(\.metadata)
-		let authorizedRequestData: Data? = if let authorized { try? JSONEncoder().encode(AuthorizedRequestData(from: authorized)) } else { nil }
+		let authorizedRequestData: Data? = if let authorized { try? JSONEncoder().encode(AuthorizedRequestData(from: authorized, lifetimeSource: lifetimeSource)) } else { nil }
 		let resolvedDocType = docType ?? vct ?? ""
 		return DocMetadata(credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier.value, docType: resolvedDocType, display: display, issuerDisplay: issuerDisplay, claims: claimMetadata, authorizedRequestData: authorizedRequestData, keyOptions: keyOptions, credentialOptions: credentialOptions)
 	}
 }
 
 extension DocMetadata {
+	var storedAuthorizationLifetime: AuthorizationLifetime? {
+		authorizedRequestData
+			.flatMap { try? JSONDecoder().decode(AuthorizedRequestData.self, from: $0) }?
+			.authorizationLifetime
+	}
+
 	func replacingAuthorizedRequestData(_ data: Data) -> DocMetadata {
 		DocMetadata(credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier,
 			docType: docType, display: display, issuerDisplay: issuerDisplay, claims: claims,
@@ -269,7 +278,10 @@ extension DisplayMetadata {
 			let mimeType = (response as? HTTPURLResponse)?.mimeType ?? "application/octet-stream"
 			return "data:\(mimeType);base64,\(data.base64EncodedString())"
 		} catch {
-			logger.warning("Failed to download display image from \(urlString): \(error.localizedDescription)")
+			logger.warning("Failed to download display image", metadata: [
+				"url": "\(urlString, sensitivity: .sensitive)",
+				"error": "\(error.localizedDescription, sensitivity: .sensitive)"
+			])
 			return nil
 		}
 	}

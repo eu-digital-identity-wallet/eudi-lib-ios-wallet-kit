@@ -17,6 +17,7 @@ limitations under the License.
 import Foundation
 import SwiftUI
 import Logging
+import SensitivityAttribute
 import MdocDataModel18013
 import MdocDataTransfer18013
 import WalletStorage
@@ -123,7 +124,7 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 						let sdJwtElements = signedSdJwt.extractSdJwtElements(docId: docId, vct: docType, displayName: docPresentInfo.displayName, docClaims: docPresentInfo.docClaims, itemsRequested: sdItemsRequested)
 						guard let sdJwtElements else { continue }
 						disclosedElements.append(.sdJwt(sdJwtElements))
-					default: logger.error("Unsupported format \(docPresentInfo.docDataFormat) for \(docId)")
+					default: logger.error("Unsupported format \(docPresentInfo.docDataFormat)", metadata: ["document.id": "\(docId, sensitivity: .sensitive)"])
 				}
 			}
 			let authResult = request.defaultReaderAuthResult
@@ -180,8 +181,8 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 
 	@MainActor
 	func setError(_ description: String, localizationKey: String? = nil, code: WalletError.Code, innerError: Error? = nil) {
-		status = .error
 		uiError = WalletError(description: description, localizationKey: localizationKey, code: code, innerError: innerError)
+		status = .error
 	}
 
 	/// Receive request from verifer
@@ -202,7 +203,12 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 		do {
 			let request = try await presentationService.receiveRequest()
 			await presentationService.persistTransactionLog()
-			try await decodeRequest(request)
+			do {
+				try await decodeRequest(request)
+			} catch {
+				await (presentationService as? OpenId4VpService)?.dispatchUnsatisfiableRequest()
+				throw error
+			}
 			return request
 		} catch {
 			TransactionLogUtils.withResult(.notCompleted, reason: error.localizedDescription, transactionLog: &presentationService.transactionLog)

@@ -18,6 +18,7 @@ import Foundation
 import SwiftCBOR
 import CryptoKit
 import Logging
+import SensitivityAttribute
 import OrderedCollections
 import MdocDataModel18013
 import MdocSecurity18013
@@ -71,7 +72,10 @@ class OpenId4VpUtils {
 		for credQuery in dcql.credentials {
 			let formatRequested: DocDataFormat = credQuery.dataFormat
 			for docType in credQuery.docTypesOrVcts {
-				if !idsToDocTypes.values.contains(docType) {logger?.warning("Document type \(docType) not in supported document types \(idsToDocTypes.values)")}
+				if !idsToDocTypes.values.contains(docType) {logger?.warning("Requested document type is unsupported", metadata: [
+					"document.type": "\(String(describing: docType), sensitivity: .public)",
+					"supported.types": "\(String(describing: idsToDocTypes.values), sensitivity: .sensitive)"
+				])}
 				inputDescriptorMap[docType] = credQuery.id.value; formatsRequested[docType] = formatRequested
 				if let zkSpecs = credQuery.zkSpecs {
 					if zkSpecsRequested == nil { zkSpecsRequested = [:] }
@@ -217,7 +221,7 @@ class OpenId4VpUtils {
 		let allPaths = Array(allPathsDict.keys)
 		print(allPaths.map { p in p.value.map { $0.description } })
 		let query = Set(requestItems.map(\.claimPath)) 
-		logger.info("Dcql query paths: \(query.map { $0.value.map(\.description) })")
+		logger.info("Parsed DCQL query paths", metadata: ["query.paths": "\(String(describing: query.map { $0.value.map(\.description) }), sensitivity: .public)"])
 		let presentedSdJwt = try sdJwt.present(query: query)
 		guard let presentedSdJwt else { return nil }
 		let digestCreator = DigestCreator(hashingAlgorithm: hashingAlg)
@@ -377,7 +381,11 @@ extension OpenId4VpUtils {
 					//if !isMultiple { break } // for non-multiple queries, stop at first match
 				} catch {
 					lastError = error
-					logger.warning("Credential \(credId) does not satisfy query \(credQuery.id.value): \(error.localizedDescription)")
+					logger.warning("Credential does not satisfy query", metadata: [
+						"credential.id": "\(String(describing: credId), sensitivity: .sensitive)",
+						"query.id": "\(String(describing: credQuery.id.value), sensitivity: .public)",
+						"error": "\(error.localizedDescription, sensitivity: .sensitive)"
+					])
 					// continue trying other credentials that match the docType
 				}
 			}
@@ -487,7 +495,7 @@ extension OpenId4VpUtils {
 		}
 		if resultDict.isEmpty {
 			let notFoundCred = dcql.credentials.first { c in credentialQueryResults[c.id]?.isEmpty != false }
-			if let notFoundCred {logger.warning("No credential found matching docType/vct: \(notFoundCred.docTypesOrVcts.joined(separator: ", ")) with format: \(notFoundCred.format)")}
+			if let notFoundCred {logger.warning("No matching credential found for format \(notFoundCred.format)", metadata: ["credential.types": "\(notFoundCred.docTypesOrVcts.joined(separator: ", "), sensitivity: .public)"])}
 			throw lastError ?? WalletError(description: "DCQL query could not be satisfied", code: .dcqlQueryNotSatisfied)
 		}
 		return resultDict

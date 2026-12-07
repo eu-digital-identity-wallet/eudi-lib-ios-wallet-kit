@@ -16,6 +16,7 @@ limitations under the License.
 */
 
 import Foundation
+import SensitivityAttribute
 import Copyable
 import CryptoKit
 @preconcurrency import LocalAuthentication
@@ -148,7 +149,7 @@ extension OpenId4VciConfiguration {
 		let publicKey: SecKey
 		let jwsAlgorithm: JWSAlgorithm
 		let jwk: any JWK
-		logger.info("Constructing POP for keyId: \(privateKeyId), usage: \(popUsage)")
+		logger.info("Constructing POP for usage \(popUsage)", metadata: ["key.id": "\(String(describing: privateKeyId), sensitivity: .sensitive)"])
 		if let keyOptions {
 			// If keyOptions is specified, use it to determine key generation parameters
 			let secureArea = try SecureAreaRegistry.shared.get(name: keyOptions.secureAreaName)
@@ -161,7 +162,7 @@ extension OpenId4VciConfiguration {
 			let existingKeyInfo: KeyBatchInfo? = try? await secureArea.getKeyBatchInfo(id: privateKeyId)
 			let hasCompatibleExistingKey = if let existingKeyInfo = existingKeyInfo, keyOptions == existingKeyInfo.keyOptions, keyOptions.curve == ecCurve, existingKeyInfo.usedCounts.count == 1 { true } else { false }
 			if !hasCompatibleExistingKey {
-				logger.info("Creating new key batch for id: \(privateKeyId) with curve: \(ecCurve.SECGName)")
+				logger.info("Creating new key batch with curve \(ecCurve.SECGName)", metadata: ["key.id": "\(String(describing: privateKeyId), sensitivity: .sensitive)"])
 				try? await secureArea.deleteKeyInfo(id: privateKeyId)
 				try? await secureArea.deleteKeyBatch(id: privateKeyId, startIndex: 0, batchSize: 1)
 				_ = try await secureArea.createKeyBatch(id: privateKeyId, credentialOptions: CredentialOptions(credentialPolicy: .rotateUse, batchSize: 1), keyOptions: keyOptions)

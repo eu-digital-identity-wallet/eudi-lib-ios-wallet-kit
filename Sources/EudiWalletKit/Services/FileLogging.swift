@@ -103,7 +103,7 @@ public struct FileLogHandler: LogHandler {
             : self.prettify(self.metadata.merging(event.metadata!, uniquingKeysWith: { _, new in new }))
 
         var stream = self.stream
-        stream.write("\(self.timestamp()) \(event.level) \(self.label) :\(prettyMetadata.map { " \($0)" } ?? "") \(event.message)\n")
+        stream.write("\(self.timestamp()) \(event.level) \(self.label) : \(event.message)\(prettyMetadata.map { " \($0)" } ?? "")\n")
     }
 
     private func prettify(_ metadata: Logger.Metadata) -> String? {
