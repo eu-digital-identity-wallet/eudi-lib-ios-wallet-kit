@@ -1,30 +1,320 @@
 ## Unreleased
 
-- Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`, defaulting to `false` (current behavior). With `true`, the wallet does not store an issued credential that misses a claim with `mandatory: true` in the issuer metadata (OpenID4VCI 1.0, Appendix B.2). Issuance fails with `WalletError` code `.issuanceRequestFailed`, and the wallet sends `credential_failure` when the issuer gave a `notification_id`.
+- Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`. When enabled, issuance fails with `.issuanceRequestFailed` if an issued mdoc or SD-JWT VC is missing a mandatory claim declared in the issuer metadata. Validation supports nested paths, including integer map keys in mdocs. The option defaults to `false`.
+- Send issuance notifications after pending issuance resumes when the issuer provides a notification ID. Filter notification descriptions to the characters allowed by OpenID4VCI 1.0.
 
-- Send the issuance notification also after a pending issuance continues. Before, only immediate issuance sent it.
+## v1.0.1
 
-- Send only the characters that OpenID4VCI 1.0, section 11.1, allows in the `event_description` of an issuance notification.
-- Reject an issued credential whose doc type (mdoc) or `vct` (SD-JWT VC) differs from the requested credential configuration. Every credential of a batch is checked; on a mismatch nothing is stored and issuance fails with `WalletError` code `.issuanceRequestFailed`.
+- Reject issued credentials whose mdoc document type or SD-JWT VC `vct` differs from the requested configuration. Check every credential in a batch before storage.
+- Preserve requested claim paths across presentation retries and omit structural SD-JWT fields from the presented claims log.
+- Populate `PresentationSession.uiError` before publishing the error status.
 
-- Unlock presentation keys after the request is received, and only for the documents that the request can use. Before, `startQrEngagement` called `SecureArea.unlockKey(id:)` for each stored document. Now OpenID4VP unlocks the documents that match the query, and BLE unlocks the documents that have a requested document type. Each request unlocks its keys again. An SD-JWT VC key is unlocked one time for each request, not two times.
+## v1.0.0
+
+- Update OpenID4VCI, OpenID4VP, Wallet Storage, SD-JWT, Statium, and the ISO 18013 Data Transfer, Data Model, and Security dependencies to 1.0.0.
+
+## v0.68.0
+
+- Preserve the original authorization lifetime when refreshing tokens for reissuance. Expose the stored lifetime through `EudiWallet.getAuthorizationLifetime(documentId:)`.
+
+## v0.67.1
+
+- Fetch SD-JWT issuer metadata through the wallet's networking client.
+
+## v0.67.0
+
+- Add Apple unified logging through `EudiWalletConfiguration.osLogSubsystem` and support application-configured Swift Log handlers and combined file and system output.
+- Honor runtime log-level changes and mark sensitive diagnostic fields as private. Keep WRP warning reason codes visible.
+
+## v0.66.6
+
+- Cancel an in-progress credential issuance authorization when a new authorization supersedes it.
+
+## v0.66.5
+
+- Report an unsatisfiable request when OpenID4VP presentation-session decoding fails.
+- Apply `errorDispatchPolicy` to reader-certificate guard failures.
+
+## v0.66.4
+
+- Unlock the requested keys in a single call per secure area and initialize that path for BLE presentations.
+- Update ISO 18013 Data Transfer and Security to 0.33.2 and Data Model to 0.31.0.
+
+## v0.66.3
+
+- Persist updated authorization when a credential remains deferred and report when mdoc trust evaluation is unavailable.
+
+## v0.66.2
+
+- Delay key unlocking until a presentation request arrives. Unlock the documents that match the OpenID4VP query or the document types requested over BLE.
+
+## v0.66.1
+
+- Use the deferred credential's issuer and saved authorization state for polling. Refresh invalid access tokens when a refresh token is available.
+- Update ISO 18013 Data Transfer and Security to 0.33.1.
+
+## v0.66.0
+
+- Require explicit LoTE signer trust anchors when configuring the EUDI reference trust source.
+- Match SD-JWT disclosure previews to the selected claims, preserve array display for terminal wildcards, and check disclosed child claims when detecting over-asking.
+- Update ISO 18013 Data Transfer and Security to 0.33.0, Statium to 0.6.3, and SD-JWT to 0.15.3.
+
+## v0.65.5
+
+- Allow callers to pass additional parameters for OpenID4VCI authorization requests.
+
+## v0.65.4
+
+- Update OpenID4VCI to 0.56.2 and adapt authorization requests to its updated API.
+
+## v0.65.3
+
+- Omit credential payloads from issuance logs.
+
+## v0.65.2
+
+- Omit OAuth secrets from issuance logs.
+
+## v0.65.1
+
+- Update ISO 18013 Data Transfer to 0.32.2 and Security to 0.32.1.
+
+## v0.65.0
+
+- Match numeric SD-JWT object keys in DCQL and skip claim keys that cannot be resolved to a canonical key.
+- Update ISO 18013 Data Transfer to 0.32.1.
+
+## v0.64.0
+
+- Update ISO 18013 Data Transfer to 0.32.0 and adjust the Xcode selection in CI.
+
+## v0.63.8
+
+- Handle DCQL requests containing only optional credential sets.
+
+## v0.63.7
+
+- Preserve the original value of the SD-JWT `sex` claim.
+
+## v0.63.6
+
+- Display the requested mdoc element's value in the presentation UI.
+
+## v0.63.5
+
+- Select compatible proof algorithms for attestation-only issuance and enforce issuer JWT algorithm constraints during plain JWT fallback.
+
+## v0.63.4
+
+- Validate status-list tokens using an ETSI trust context specific to the list owner.
+- Update ISO 18013 Data Model to 0.30.2, Data Transfer to 0.31.0, and Security to 0.32.0.
+
+## v0.63.3
+
+- Fall back to plain JWT proof when key attestation is unavailable and the issuer permits it. Handle authentication cancellation during issuance.
+
+## v0.63.2
+
+- Update OpenID4VP to 0.44.3 for security fixes.
+
+## v0.63.1
+
+- Update Wallet Storage to 0.27.1 and SD-JWT to 0.15.1. Adapt the SD-JWT claims-verifier callback.
+
+## v0.63.0
+
+- Bind each issued credential to a distinct request key across response arrays and fail gracefully when the response cannot be matched to the keys.
+- Raise the minimum Swift tools version to 6.3.3. Update ISO 18013 Data Model and Data Transfer to 0.30.1 and Security to 0.31.3.
+
+## v0.62.2
+
+- Reject shorter candidate claim paths when matching a longer requested path.
+
+## v0.62.1
 
 - Synchronize shared issuer and authorization-server metadata caches across OpenID4VCI service actors, including cache clearing.
 
-- Add `OpenId4VpConfiguration.jarSigningAlgorithms` to set the JWS algorithms accepted for signed request objects and advertised in `wallet_metadata`. `nil` keeps the library default (ES256).
+## v0.62.0
 
-- Add `OpenId4VpConfiguration.requiresJarEncryption`, defaulting to `true` (current behavior). With `false`, the wallet accepts a signed, unencrypted request object fetched with `request_uri_method=post`; the signature and verifier certificate are still validated.
+- Support selecting multiple credentials for DCQL queries. Expose selection constraints and grouped alternatives on `DisclosedDocumentSet`, validate selections before sending, and reassign transaction data to eligible selected credentials.
 
-- Add `TrustConfiguration.readerTrustPolicy` for OpenID4VP reader access certificates, defaulting to `.enforce`. With `.warning`, valid signed requests may proceed with an untrusted certificate chain; signature verification and certificate-chain parsing remain required.
+## v0.61.1
 
-- Add `ReaderAuthenticationStatus.authenticatedWithUntrustedCertificate` to distinguish policy-accepted requests from trusted reader authentication. Update exhaustive switches over this enum and use `PresentationSession.readerAuthenticationStatus` for reader authentication
+- Match SD-JWT credentials against all accepted DCQL `vct` values, including when assigning transaction data.
 
-- Update `eudi-lib-ios-iso18013-data-transfer` and the resolved `eudi-lib-ios-iso18013-security` dependency to version 0.28.0.
-- Update the transitive `EudiEtsi1196x2` library to v0.4.0-alpha.4 through the security package, allowing certificates with non-critical `basicConstraints` to be accepted.
+## v0.61.0
 
-- Remove the unused `cacheIssuerMetadata` argument from `OpenId4VciConfiguration.init` and `verifierApiUri` from the preregistered verifier convenience initializer. Callers must remove these arguments; existing runtime behavior is unchanged.
+- Remove a duplicate `authResponseIssChecking` declaration from the OpenID4VCI configuration.
 
-- Add `jarSigningAlg` to the preregistered verifier convenience initializer, defaulting to RS256, to support verifiers using other request signing algorithms such as ES256.
+## v0.60.2
+
+- Expose `OpenId4VciConfiguration.authResponseIssChecking` to configure authorization-response issuer validation.
+- Update OpenID4VCI to 0.55.7 and OpenID4VP to 0.44.2.
+
+## v0.60.1
+
+- Return an empty claim selection when a DCQL credential query omits its claims.
+- Update ISO 18013 Data Transfer to 0.29.1.
+
+## v0.60.0
+
+- Allow host apps to run their own web authorization flow through `OpenId4VciConfiguration.authorizationFlowHandler`.
+
+## v0.59.0
+
+- Update ISO 18013 Data Transfer to 0.29.0 and Security to 0.29.1.
+
+## v0.58.9
+
+- Enforce reader authentication when a BLE request includes it and honor the configured BLE warning policy.
+
+## v0.58.8
+
+- Use the response encryption key in the OpenID4VP mdoc session transcript.
+
+## v0.58.7
+
+- Support per-document credential and key options through `DocumentIssuanceConfiguration`.
+
+## v0.58.6
+
+- Update ISO 18013 Data Transfer to 0.28.5.
+
+## v0.58.5
+
+- Reject OpenID4VCI authorization responses that omit the `state` parameter.
+
+## v0.58.4
+
+- Cache status-list tokens until their TTL or expiration ends.
+
+## v0.58.3
+
+- Preserve the polling interval supplied by the issuer on deferred credentials. Expose it through `WalletStorage.Document.deferredIssuanceInterval`.
+
+## v0.58.2
+
+- Encrypt deferred credential requests with the issuer's key when request encryption is configured.
+
+## v0.58.1
+
+- Expose credential issuer metadata on `OfferedIssuanceModel`.
+
+## v0.58.0
+
+- Return successful documents alongside per-document failures in multi-document issuance and preserve the individual failure logs.
+
+## v0.57.4
+
+- Evaluate status-token trust independently of reader-certificate trust.
+- Update ISO 18013 Data Transfer to 0.28.4.
+
+## v0.57.3
+
+- Add `OpenId4VpConfiguration.jarSigningAlgorithms` to configure accepted JWS algorithms for signed request objects. The default is ES256.
+- Add `OpenId4VpConfiguration.requiresJarEncryption`. Set it to `false` to allow signed, unencrypted request objects fetched by POST while retaining signature and certificate validation.
+- Apply registration policy when a verifier request omits a WRPRC.
+- Preserve the DPoP key across deferred issuance and allow DPoP proofs to use the client attestation key.
+- Update OpenID4VP to 0.44.1, Statium to 0.6.1, and ISO 18013 Data Model, Data Transfer, and Security to 0.28.1, 0.28.3, and 0.28.4 respectively.
+
+## v0.57.2
+
+- Refactor serialized WRPRC decoding and share it across issuer and verifier registration validation.
+
+## v0.57.1
+
+- Extend OpenID4VP error feedback to verifiers for supported request-resolution failures.
+
+## v0.57.0
+
+- Preserve JSON value types when matching DCQL claims. Custom queryable implementations and `DefaultDcqlQueryable` now use `DCQLClaimValue` for claim values.
+- Update OpenID4VP to 0.44.0.
+
+## v0.56.9
+
+- Update OpenID4VCI to 0.55.6.
+
+## v0.56.8
+
+- Enforce authentication of status-list tokens used for WRPRCs.
+
+## v0.56.7
+
+- Allow a custom BLE session handover value for NFC engagement.
+
+## v0.56.6
+
+- Cache authorization-server metadata by URL and reuse it across issuance, offer resolution, and deferred requests.
+
+## v0.56.5
+
+- Remove the deprecated `readerCertIssuerValid` property. Use `PresentationSession.readerAuthenticationStatus`.
+- Update OpenID4VP to 0.43.3.
+
+## v0.56.4
+
+- Expose OpenID4VCI encryption controls through `OpenId4VciConfiguration.encryptionSupportConfig`.
+
+## v0.56.3
+
+- Select a valid SD-JWT issuer signing key when the credential omits `kid` and reject encryption keys identified by `kid`.
+
+## v0.56.2
+
+- Update ISO 18013 Data Transfer and Security to 0.28.1.
+
+## v0.56.1
+
+- Prefer authorization details returned by the token endpoint when building the credential request.
+
+## v0.56.0
+
+- Add `TrustConfiguration.readerTrustPolicy` for OpenID4VP reader access certificates. The default is `.enforce`. With `.warning`, a valid signed request with an untrusted chain can proceed with `ReaderAuthenticationStatus.authenticatedWithUntrustedCertificate`. Update exhaustive switches over this enum.
+- Add `jarSigningAlg` to the preregistered verifier convenience initializer, with RS256 as the default. Remove its unused `verifierApiUri` argument and the unused `cacheIssuerMetadata` argument from `OpenId4VciConfiguration.init`.
+- Update ISO 18013 Data Transfer and Security to 0.28.0.
+
+## v0.55.0
+
+- Support qualified electronic signature (QES) transaction data and approval requests in OpenID4VP presentations, including mdoc transaction binding.
+- Add per-key proof signing for key attestation and custom client attestation proof-of-possession builders. Renew expired wallet instance attestations.
+- Update OpenID4VCI to 0.55.5.
+
+## v0.54.8
+
+- Enforce reader authentication before sending an OpenID4VP presentation and expose the result through `PresentationSession.readerAuthenticationStatus`.
+
+## v0.54.7
+
+- Enforce OpenID4VP client identity checks and reject unsigned status-list JWTs.
+- Use the configured client ID when creating OpenID4VCI JWT proofs.
+
+## v0.54.6
+
+- Allow configuration of the device signature algorithm.
+- Update ISO 18013 Data Transfer and Security to 0.27.3 and Data Model to 0.27.2.
+
+## v0.54.5
+
+- Accept flat and nested WRPRC `srv_description` arrays. The initializer now accepts nested `srvDescriptions` while the `srvDescription` accessor returns the flattened values.
+- Correct metadata handling for URL-based credential offers.
+
+## v0.54.4
+
+- Update OpenID4VP to 0.43.2.
+
+## v0.54.3
+
+- Improve URL-based credential offer fallback and preserve the underlying resolution errors.
+- Update OpenID4VCI to 0.55.2, OpenID4VP to 0.43.1, and ISO 18013 Data Transfer and Security to 0.27.2.
+
+## v0.54.2
+
+- Update OpenID4VCI to 0.55.1.
+
+## v0.54.1
+
+- Record one requested attestation per document type in issuance transaction logs.
+- Update ISO 18013 Data Transfer, Data Model, and Security to 0.27.1.
 
 ## v0.54.0
 
