@@ -91,12 +91,22 @@ enum TransactionLogUtils {
 		return mergeClaims(result)
 	}
 
-	/// Parses the disclosed SD-JWT claim paths in description order, without their values.
+	/// Claims that hold an SD-JWT VC together rather than describe the user. They are in every payload
+	/// whether or not anything was disclosed, so they are not logged as presented (TS10 §3.2).
+	static let structuralSdJwtClaims: Set<String> = [
+		"iss", "sub", "aud", "exp", "nbf", "iat", "jti", "cnf", "_sd", "_sd_alg", "vct", "vct#integrity", "status"
+	]
+
+	/// Parses the presented SD-JWT claim paths in description order, without their values.
+	/// Drops paths under a structural top-level claim such as `cnf` or `status`.
 	/// Returns no claims when disclosure paths are unavailable.
 	/// - Throws: An error if the SD-JWT claims cannot be reconstructed.
 	static func parsePresentedClaims(_ sdJwt: SignedSDJWT, docType: String) throws -> [ClaimInfo] {
 		guard let disclosures = try sdJwt.recreateClaims().disclosuresPerClaimPath else { return [] }
-		let paths = disclosures.keys.map { path in
+		let paths = disclosures.keys.filter { path in
+			guard case .claim(let name) = path.value.first else { return true }
+			return !structuralSdJwtClaims.contains(name)
+		}.map { path in
 			MdocDataModel18013.ClaimPath(path.value.map { element in
 				switch element {
 				case .claim(let name): return .claim(name: name)
