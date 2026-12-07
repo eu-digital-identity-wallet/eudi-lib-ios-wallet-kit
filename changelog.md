@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`, defaulting to `false` (current behavior). With `true`, the wallet does not store an issued credential that misses a claim with `mandatory: true` in the issuer metadata (OpenID4VCI 1.0, Appendix B.2). Issuance fails with `WalletError` code `.issuanceRequestFailed`, and the wallet sends `credential_failure` when the issuer gave a `notification_id`.
+
+- Send the issuance notification also after a pending issuance continues. Before, only immediate issuance sent it.
+
+- Send only the characters that OpenID4VCI 1.0, section 11.1, allows in the `event_description` of an issuance notification.
 - Reject an issued credential whose doc type (mdoc) or `vct` (SD-JWT VC) differs from the requested credential configuration. Every credential of a batch is checked; on a mismatch nothing is stored and issuance fails with `WalletError` code `.issuanceRequestFailed`.
 
 - Unlock presentation keys after the request is received, and only for the documents that the request can use. Before, `startQrEngagement` called `SecureArea.unlockKey(id:)` for each stored document. Now OpenID4VP unlocks the documents that match the query, and BLE unlocks the documents that have a requested document type. Each request unlocks its keys again. An SD-JWT VC key is unlocked one time for each request, not two times.
