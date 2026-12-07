@@ -85,11 +85,12 @@ struct IssuanceNotificationTests {
 		return (raw, Data(coseKey.encode(options: CBOROptions())))
 	}
 
-	private func makeCredentialConfiguration() throws -> CredentialConfiguration {
+	private func makeCredentialConfiguration(docType: String? = nil, vct: String? = "urn:eudi:pid:1", format: DocDataFormat = .sdjwt) throws -> CredentialConfiguration {
 		CredentialConfiguration(
 			configurationIdentifier: try CredentialConfigurationIdentifier(value: "eu.europa.ec.eudi.pid.1"),
 			credentialIssuerIdentifier: "https://dev.issuer.eudiw.dev",
-			vct: "urn:eu:europa:ec:eudi:pid:1",
+			docType: docType,
+			vct: vct,
 			supportsAttestationProofType: true,
 			supportsJwtProofTypeWithAttestation: true,
 			supportsPlainJwtProof: false,
@@ -99,7 +100,7 @@ struct IssuanceNotificationTests {
 			issuerDisplay: [],
 			display: [],
 			claims: [],
-			format: .sdjwt,
+			format: format,
 			defaultCredentialOptions: CredentialOptions(credentialPolicy: .rotateUse, batchSize: 1)
 		)
 	}
@@ -115,12 +116,12 @@ struct IssuanceNotificationTests {
 		)
 	}
 
-	private func makeIssuanceOutcome(notificationId: String?) throws -> (IssuanceOutcome, IssueRequest) {
+	private func makeIssuanceOutcome(notificationId: String?, vct: String = "urn:eudi:pid:1") throws -> (IssuanceOutcome, IssueRequest) {
 		SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: InMemorySecureKeyStorage()))
 		let (docData, pubKeyData) = try makeIssuedDocument()
 		let outcome = IssuanceOutcome.issued(
 			[(data: docData, publicKey: pubKeyData)],
-			try makeCredentialConfiguration(),
+			try makeCredentialConfiguration(vct: vct),
 			try makeAuthorizedRequest(),
 			notificationId: notificationId
 		)
@@ -287,6 +288,53 @@ struct IssuanceNotificationTests {
 		_ = try await awaitNotification(from: spy)
 		#expect(document.id == issueReq.id)
 		#expect(await spy.notifyCallCount == 1)
+	}
+
+	@Test("Accepts issued credentials of the requested type")
+	func acceptsIssuedCredentialsOfRequestedType() throws {
+		let credentials = try ["sjwt-pid-python", "sjwt-pid-kotlin"].map { try #require(Data(name: $0, ext: "txt", from: Bundle.module)) }
+		try OpenId4VciService.validateIssuedCredentialTypes(credentials, format: .sdjwt, configuration: makeCredentialConfiguration())
+	}
+
+	// Another vct, no vct, and a batch whose second credential has another vct.
+	@Test("Rejects an issued SD-JWT VC whose vct is not the requested one", arguments: [["sjwt-pid-de"], ["sjwt-mdl"], ["sjwt-pid-python", "sjwt-pid-de"]])
+	func rejectsIssuedSdJwtOfAnotherType(resources: [String]) throws {
+		let credentials = try resources.map { try #require(Data(name: $0, ext: "txt", from: Bundle.module)) }
+		do {
+			try OpenId4VciService.validateIssuedCredentialTypes(credentials, format: .sdjwt, configuration: makeCredentialConfiguration())
+			Issue.record("A credential of another type should be rejected")
+		} catch let error as WalletError {
+			#expect(error.code == .issuanceRequestFailed)
+		}
+	}
+
+	@Test("Compares the doc type of an issued mdoc with the requested doc type")
+	func comparesIssuedMdocDocType() throws {
+		let raw = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
+		let base64Url = try #require(String(data: raw, encoding: .utf8)).trimmingCharacters(in: .whitespacesAndNewlines)
+		let mdoc = try #require(Data(base64URLEncoded: base64Url))
+		try OpenId4VciService.validateIssuedCredentialTypes([mdoc], format: .cbor, configuration: makeCredentialConfiguration(docType: "org.iso.18013.5.1.mDL", vct: nil, format: .cbor))
+		do {
+			try OpenId4VciService.validateIssuedCredentialTypes([mdoc], format: .cbor, configuration: makeCredentialConfiguration(docType: "eu.europa.ec.eudi.pid.1", vct: nil, format: .cbor))
+			Issue.record("An mdoc of another doc type should be rejected")
+		} catch let error as WalletError {
+			#expect(error.code == .issuanceRequestFailed)
+		}
+	}
+
+	@Test("finalizeIssuing rejects a credential of another type before validating or storing it")
+	func finalizeIssuingRejectsCredentialOfAnotherType() async throws {
+		let service = try makeVciService()
+		let (outcome, issueReq) = try makeIssuanceOutcome(notificationId: nil, vct: "urn:eudi:pid:de:1")
+
+		do {
+			_ = try await service.finalizeIssuing(issueOutcome: outcome, docType: "urn:eudi:pid:de:1",
+				format: .sdjwt, issueReq: issueReq, deleteId: nil)
+			Issue.record("A credential of another type should be rejected")
+		} catch let error as WalletError {
+			#expect(error.code == .issuanceRequestFailed)
+		}
+		#expect(await service.storage.getDocumentModel(id: issueReq.id) == nil)
 	}
 }
 
