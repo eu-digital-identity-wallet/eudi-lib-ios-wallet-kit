@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MdocDataModel18013
 import MdocDataTransfer18013
@@ -76,5 +77,43 @@ struct TransactionLogUtilityCoverageTests {
         #expect(claims.count == 1)
         #expect(claims.first?.credentialIdentifier == "pid")
         #expect(claims.first?.claims.isEmpty == false)
+    }
+
+    @Test("Drops structural SD-JWT claims such as cnf, status and iss from the presented claims")
+    func dropsStructuralSdJwtClaims() throws {
+        let data = try #require(Data(name: "sjwt-pid-de", ext: "txt", from: Bundle.module))
+        let token = try #require(String(data: data, encoding: .utf8)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let signed = try CompactParser().getSignedSdJwt(serialisedString: token)
+        let paths = try #require(TransactionLogUtils.parsePresentedClaims(signed, docType: "pid").first).claims
+        let firstNames = Set(paths.compactMap { path -> String? in
+            guard case .claim(let name) = path.value.first else { return nil }
+            return name
+        })
+        #expect(firstNames.isDisjoint(with: TransactionLogUtils.structuralSdJwtClaims))
+        #expect(paths.contains(MdocDataModel18013.ClaimPath([.claim(name: "age_equal_or_over"), .arrayElement(index: 18)])))
+        #expect(paths.contains(MdocDataModel18013.ClaimPath([.claim(name: "family_name")])))
+    }
+
+    @Test("Keeps a nested user claim whose name equals a structural claim")
+    func keepsNestedClaimNamedLikeStructuralClaim() throws {
+        let disclosure = Self.base64URL(Data(#"["salt","given_name","Erika"]"#.utf8))
+        let digest = Self.base64URL(Data(SHA256.hash(data: Data(disclosure.utf8))))
+        let header = Self.base64URL(Data(#"{"alg":"ES256","typ":"dc+sd-jwt"}"#.utf8))
+        let payload = Self.base64URL(Data("""
+        {"_sd":["\(digest)"],"_sd_alg":"sha-256","iss":"https://issuer.example","vct":"urn:example",\
+        "cnf":{"jwk":{"kty":"EC","crv":"P-256","x":"AA","y":"AA"}},"address":{"x":"1","iss":"2"}}
+        """.utf8))
+        let signed = try CompactParser().getSignedSdJwt(serialisedString: "\(header).\(payload).AA~\(disclosure)~")
+        let paths = try #require(TransactionLogUtils.parsePresentedClaims(signed, docType: "urn:example").first).claims
+        #expect(Set(paths) == [
+            MdocDataModel18013.ClaimPath([.claim(name: "given_name")]),
+            MdocDataModel18013.ClaimPath([.claim(name: "address"), .claim(name: "x")]),
+            MdocDataModel18013.ClaimPath([.claim(name: "address"), .claim(name: "iss")])
+        ])
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 }
