@@ -233,8 +233,8 @@ enum TransactionLogUtils {
 	}
 
 	/// Sets the presentation result and optional reason of non-completion.
-	/// Replaces presented claims when supplied; otherwise keeps the recorded claims.
-	/// Clears requested claims on non-completion; preserves party details and other transaction types.
+	/// Preserves requested claims and replaces presented claims only when supplied.
+	/// Preserves party details and leaves other transaction types unchanged.
 	static func withResult(_ result: TransactionResult,
 		reason: String? = nil, presented: [ClaimInfo]? = nil, transactionLog: inout TransactionEntry) {
 		guard case let .presentation(previous) = transactionLog else { return }
@@ -243,7 +243,7 @@ enum TransactionLogUtils {
 			time: previous.time,
 			transactionResult: result,
 			reasonOfNoncompletion: reason,
-			listOfClaimsRequested: result == .notCompleted ? [] : previous.listOfClaimsRequested,
+			listOfClaimsRequested: previous.listOfClaimsRequested,
 			listOfClaimsPresented: presented ?? previous.listOfClaimsPresented,
 			interactingPartyType: previous.interactingPartyType,
 			interactingPartyName: previous.interactingPartyName,
