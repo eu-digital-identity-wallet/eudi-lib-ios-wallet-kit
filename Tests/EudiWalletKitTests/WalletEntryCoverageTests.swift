@@ -17,6 +17,27 @@ struct WalletEntryCoverageTests {
         }
     }
 
+    #if openid4vci
+    @Test("Rejects an invalid service name before validating issuer configurations")
+    func validatesServiceNameBeforeIssuerConfigurations() throws {
+        #if canImport(EudiEtsi1196x2)
+        let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+        #else
+        let trustConfig = TrustConfiguration(rootIaca: [])
+        #endif
+        do {
+            _ = try EudiWallet(
+                eudiWalletConfig: EudiWalletConfiguration(serviceName: "invalid:service"),
+                trustConfig: trustConfig,
+                openID4VciConfigurations: ["issuer": OpenId4VciConfiguration(credentialIssuerURL: nil)]
+            )
+            Issue.record("An invalid service name and issuer configuration should be rejected")
+        } catch let error as WalletError {
+            #expect(error.code == .invalidServiceName)
+        }
+    }
+    #endif
+
     @Test("Preparation reports that an empty wallet has no presentable documents")
     func preparationWithoutDocuments() async throws {
         let wallet = try makeWallet()

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import JSONWebSignature
+import MdocDataTransfer18013
 import MdocSecurity18013
 import MdocDataModel18013
 #if openid4vp
@@ -8,6 +9,7 @@ import OpenID4VP
 #endif
 import StatiumSwift
 import SwiftASN1
+import SwiftCBOR
 import Testing
 import X509
 @testable import EudiWalletKit
@@ -259,6 +261,40 @@ struct StatusListTokenSignatureVerifierTests {
         case .granted: #expect(!shouldBlock)
         }
         #endif
+    }
+    #endif
+
+    #if !openid4vp
+    @Test("BLE registration scope warnings are grouped by credential selection")
+    func proximityRegistrationWarningGroups() async throws {
+        let signer = try fixture()
+        let trust = configuration(.warning, anchors: [signer.certificate], wrprcPolicy: .warning)
+        let validator = WrpVpRegistrationValidator(trustConfig: trust)
+        let payload = Data(#"{"sub":"registered-party","credentials":[],"srv_description":[]}"#.utf8)
+        let registration = try signedToken(key: signer.key, certificate: signer.certificate, payload: payload, type: WRPRC_JWT_TYPE)
+        let fixture = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
+        let encoded = String(decoding: fixture, as: UTF8.self).filter { !$0.isWhitespace }
+        let document = try IssuerSigned(data: Array(try #require(Data(base64urlEncoded: encoded))))
+        let docType = document.issuerAuth.mso.docType
+        let namespace = "org.iso.18013.5.1"
+        let items: CBOR = [
+            "docType": .utf8String(docType),
+            "nameSpaces": [CBOR.utf8String(namespace): ["family_name": false]],
+            "requestInfo": ["euWrprc": .byteString(Array(registration))]
+        ]
+        let docRequest: CBOR = ["itemsRequest": .tagged(.encodedCBORDataItem, .byteString(items.encode()))]
+        let request = try DeviceRequest(cbor: ["version": "1.0", "docRequests": .array([docRequest])])
+        let requested: RequestItems = [docType: [namespace: [RequestItem(elementIdentifier: "family_name")]]]
+
+        let validated = try await validator.validateDeviceRequestCertificate(
+            wrpac: nil, deviceRequest: request, itemsRequested: requested, documents: [document, document])
+
+        #expect(validated)
+        let warnings = await validator.wrpVpWarnings
+        #expect(Set(warnings.keys) == ["", "cred0-0", "cred0-1"])
+        #expect(warnings[""]?.contains { $0.reason == .statusMissing } == true)
+        #expect(warnings["cred0-0"]?.map(\.reason) == [.overAskedClaims(docType: docType, claims: nil)])
+        #expect(warnings["cred0-1"] == warnings["cred0-0"])
     }
     #endif
 

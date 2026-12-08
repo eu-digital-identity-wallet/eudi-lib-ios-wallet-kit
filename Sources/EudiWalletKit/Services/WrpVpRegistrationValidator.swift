@@ -157,18 +157,24 @@ public actor WrpVpRegistrationValidator {
 	}
 
 	private func validateMdocScope(_ itemsRequested: RequestItems, documents: [IssuerSigned], policy: WrpRegistrationPolicy) throws {
+		var selectionOptions = [[String]]()
 		var violations = [PresentationPolicyViolation]()
-		for (docType, namespaces) in itemsRequested {
-			guard documents.contains(where: { document in
-				document.issuerAuth.mso.docType == docType && namespaces.allSatisfy { namespace, items in
+		for (queryIndex, (docType, namespaces)) in itemsRequested.enumerated() {
+			let queryID = "cred\(queryIndex)"
+			let candidates = documents.filter { $0.issuerAuth.mso.docType == docType }
+			let options: [String] = candidates.enumerated().compactMap { index, document in
+				let satisfiesRequest = namespaces.allSatisfy { namespace, items in
 					let issued = Set(document.issuerNameSpaces?[namespace]?.map(\.elementIdentifier) ?? [])
 					return items.allSatisfy { issued.contains($0.elementIdentifier) }
 				}
-			}) else {
+				return satisfiesRequest ? "\(queryID)-\(index)" : nil
+			}
+			guard !options.isEmpty else {
 				throw WalletError(description: "Credential of type \(docType) cannot satisfy the requested claims", code: .credentialNotFound)
 			}
+			selectionOptions.append(options)
 			guard let credential = policy.credentials?.first(where: { $0.meta.doctypeValue == docType }) else {
-				violations.append(PresentationPolicyViolation(reason: .overAskedClaims(docType: docType, claims: nil), message: "Credential '\(docType)' is not declared in the registration certificate policy"))
+				violations.append(PresentationPolicyViolation(reason: .overAskedClaims(docType: docType, claims: nil), message: "Credential '\(docType)' (query: \(queryID)) is not declared in the registration certificate policy"))
 				continue
 			}
 			guard let permittedClaims = credential.claims else { continue }
@@ -186,7 +192,14 @@ public actor WrpVpRegistrationValidator {
 				violations.append(PresentationPolicyViolation(reason: .overAskedClaims(docType: docType, claims: extraPaths), message: "Credential '\(docType)' requests claims beyond policy scope. Extra fields: [\(fields)]"))
 			}
 		}
-		if !violations.isEmpty { wrpVpWarnings["proximity"] = violations }
+		guard !violations.isEmpty else { return }
+		// Match the credential-selection keys used by the DCQL path for BLE requests.
+		let selections = selectionOptions.reduce([[]]) { partialSelections, options in
+			partialSelections.flatMap { selection in options.map { selection + [$0] } }
+		}
+		for selection in selections {
+			wrpVpWarnings[selection.joined(separator: "|")] = violations
+		}
 	}
 	#endif
 
