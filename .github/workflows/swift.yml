@@ -29,3 +29,26 @@ jobs:
       - name: Run Fastlane tests
         run: bundle exec fastlane tests
 
+  reduced-traits:
+    name: ${{ matrix.configuration }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - configuration: Issuance only
+            trait-arguments: --traits openid4vci
+          - configuration: Presentation only
+            trait-arguments: --traits openid4vp
+          - configuration: No traits
+            trait-arguments: ''
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: latest
+      - name: Build and test Swift package
+        run: swift test --disable-default-traits ${{ matrix.trait-arguments }}

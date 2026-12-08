@@ -1273,6 +1273,8 @@ struct DcqlQueryTests {
 		#expect(warnings.count == 1, "Should have one option key with violations")
 		let violations = warnings["option1"]
 		#expect(violations?.count == 1)
+		let portraitPath = MdocDataModel18013.ClaimPath([.claim(name: "org.iso.18013.5.1"), .claim(name: "portrait")])
+		#expect(violations?.first?.reason == .overAskedClaims(docType: selection.docType, claims: [portraitPath]))
 		#expect(violations?.first?.message.contains("portrait") == true)
 	}
 

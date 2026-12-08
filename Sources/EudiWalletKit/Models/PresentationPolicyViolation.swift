@@ -15,11 +15,7 @@
  */
 
 import Foundation
-#if openid4vp
-import struct OpenID4VP.ClaimPath
-#else
 import struct MdocDataModel18013.ClaimPath
-#endif
 
 /// Typed reason for a WRP registration certificate validation failure or warning during presentation.
 public enum PresentationFailureReason: Sendable, Hashable {
@@ -52,7 +48,7 @@ public enum PresentationFailureReason: Sendable, Hashable {
 	/// The requester access certificate was not available to check WRPRC binding.
 	case accessCertificateUnavailable
 	/// The verifier requests claims beyond the scope allowed by the registration policy.
-	case overAskedClaims(docType: String, claims: [ClaimPath]?)
+	case overAskedClaims(docType: String, claims: [MdocDataModel18013.ClaimPath]?)
 	/// The WRPRC is not repeated in every ItemsRequest.requestInfo.
 	case wrprcNotRepeated
 	/// Different WRPRC values found across ItemsRequest.requestInfo entries.
