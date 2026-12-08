@@ -1,4 +1,4 @@
-## Unreleased
+## v1.1.0
 
 - Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`. When enabled, issuance fails with `.issuanceRequestFailed` if an issued mdoc or SD-JWT VC is missing a mandatory claim declared in the issuer metadata. Validation supports nested paths, including integer map keys in mdocs. The option defaults to `false`.
 - Send issuance notifications after pending issuance resumes when the issuer provides a notification ID. Filter notification descriptions to the characters allowed by OpenID4VCI 1.0.
