@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import SwiftCBOR
 import CryptoKit
@@ -247,13 +248,7 @@ class OpenId4VpUtils {
 		guard let paths = try? sdJwt.recreateClaims() else { return false }
 		let type = paths.recreatedClaims["vct"].string ?? paths.recreatedClaims["type"].string
 		guard let type, !type.isEmpty else { return false }
-		return vctToDocTypeMatch(docType, type)
-	}
-
-	static func vctToDocType(_ vct: String) -> String { vct.replacingOccurrences(of: "urn:", with: "").replacingOccurrences(of: ":", with: ".") }
-
-	static func vctToDocTypeMatch(_ s1: String, _ s2: String) -> Bool {
-		OpenId4VpUtils.vctToDocType(s1).hasPrefix(OpenId4VpUtils.vctToDocType(s2)) || OpenId4VpUtils.vctToDocType(s2).hasPrefix(OpenId4VpUtils.vctToDocType(s1))
+		return SdJwtUtils.vctToDocTypeMatch(docType, type)
 	}
 }
 
@@ -622,3 +617,4 @@ extension OpenId4VpUtils {
 		}
 	}
 }
+#endif

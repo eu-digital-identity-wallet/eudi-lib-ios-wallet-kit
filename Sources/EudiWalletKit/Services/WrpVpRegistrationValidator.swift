@@ -24,9 +24,9 @@ import Logging
 import SensitivityAttribute
 import OrderedCollections
 import X509
+#if openid4vp
 import OpenID4VP
-import StatiumSwift
-import struct OpenID4VP.OpenId4VPSpec
+#endif
 
 /// Validates the WRP registration certificate (WRPRC) of a verifier (relying party) during presentation.
 public actor WrpVpRegistrationValidator {
@@ -34,7 +34,10 @@ public actor WrpVpRegistrationValidator {
 	/// Trust configuration used to validate the reader/relying-party registration certificate.
 	public let trustConfig: TrustConfiguration
 	public let date: Date?
+	#if openid4vp
 	public var dcqlQueryable: DefaultDcqlQueryable?
+	#endif
+
 	static let logger = Logger(label: "WrpRegistrationValidator")
 	/// Label of the `ItemsRequest.requestInfo` member carrying the WRPRC in ISO/IEC 18013-5 requests (ETSI TS 119 472-2)
 	static let REG_CERT_REQUEST_INFO_KEY = "euWrprc"
@@ -44,6 +47,7 @@ public actor WrpVpRegistrationValidator {
 	/// Typed violations collected during validation, keyed by credential query identifier; the empty key holds request-wide violations.
 	public var wrpVpWarnings = [String:[PresentationPolicyViolation]]()
 
+	#if openid4vp
 	public init(date: Date = .now, trustConfig: TrustConfiguration, dcqlQueryable: DefaultDcqlQueryable? = nil) {
 		self.trustConfig = trustConfig
 		self.date = date
@@ -60,12 +64,21 @@ public actor WrpVpRegistrationValidator {
 	
 	public func set(dcqlQueryable: DefaultDcqlQueryable?) { self.dcqlQueryable = dcqlQueryable }
 
+	#else
+	public init(date: Date = .now, trustConfig: TrustConfiguration) {
+		self.trustConfig = trustConfig
+		self.date = date
+		self.statusCheck = checkWrprcStatus
+	}
+	#endif
+
 	/// Resets state from the previous request so it does not leak into the next one.
 	public func resetValidations() {
 		wrpVpRegistrationPolicy = nil
 		wrpVpWarnings = [:]
 	}
 
+	#if openid4vp
 	/// The outcome for a request that has no WRPRC. The warning policy adds a warning. The enforce policy rejects the request.
 	public func missingCertificate() async -> Authorization {
 		resetValidations()
@@ -99,16 +112,7 @@ public actor WrpVpRegistrationValidator {
 	///   - dcql: A DCQL query equivalent to the requested items, used to validate the request scope against the registration policy
 	/// - Returns: The authorization result, or `nil` when the request carries no registration certificate
 	public func validateDeviceRequestCertificate(wrpac: Certificate?, deviceRequest: DeviceRequest, dcql: DCQL) async -> Authorization? {
-		resetValidations()
-		var wrprcValues = [Data]()
-		for docR in deviceRequest.docRequests {
-			guard let extValue = docR.itemsRequest.requestInfo?.extensions?[Self.REG_CERT_REQUEST_INFO_KEY],
-				case let .byteString(bs) = extValue else { continue }
-			wrprcValues.append(Data(bs))
-		}
-		guard let wrprcData = wrprcValues.first else { return nil }
-		if wrprcValues.count < deviceRequest.docRequests.count { wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .wrprcNotRepeated, message: "WRPRC not repeated in every ItemsRequest.requestInfo")) }
-		if wrprcValues.dropFirst().contains(where: { $0 != wrprcData }) { wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .wrprcMismatch, message: "Different WRPRC values found in ItemsRequest.requestInfo")) }
+		guard let wrprcData = registrationCertificate(in: deviceRequest) else { return nil }
 		return await validateCertificate(wrpac: wrpac, wrprcData: wrprcData, dcql: dcql)
 	}
 
@@ -121,28 +125,104 @@ public actor WrpVpRegistrationValidator {
 	///   with the empty key used for request-wide warnings
 	public func validateCertificate(wrpac: Certificate?, wrprcData: Data, dcql: DCQL) async -> Authorization {
 		do {
-			let (policy, warns) = try await WrpVciRegistrationValidator.validateWrprcCore(trustConfig, wrpac: wrpac, wrprcData: wrprcData, statusCheck: statusCheck)
-			wrpVpRegistrationPolicy = policy
-			wrpVpWarnings[""] = warns.map { PresentationPolicyViolation(from: $0) }
-			// Under .enforce, hard failures block presentation.
-			let enforceableReasons: Set<PresentationFailureReason> = [.expired, .statusRevoked, .statusSuspended, .statusApplicationSpecific, .statusMissing, .statusTrustError, .trustError, .invalidType]
-			if trustConfig.wrprcVpTrustPolicy == .enforce,
-			   let enforceable = wrpVpWarnings[""]?.first(where: { enforceableReasons.contains($0.reason) }) {
-				return .notGranted(error: PolicyViolation(enforceable.message))
+			let failure = try await validateRegistration(wrpac: wrpac, wrprcData: wrprcData) { policy in
+				guard let dcqlQueryable else { throw WalletError(description: "DCQL queryable not computed", code: .internalError) }
+				let options = try OpenId4VpUtils.resolveDcql(dcql, queryable: dcqlQueryable)
+				OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: options, policy: policy, sdJwtDocuments: dcqlQueryable.sdJwtDocuments, wrpVpWarnings: &wrpVpWarnings)
 			}
-			Self.validateEntitlements(policy: policy, expectedEntitlement: Self.serviceProviderEntitlement, wrpVpWarnings: &wrpVpWarnings)
-			guard let dcqlQueryable else { throw WalletError(description: "DCQL queryable not computed", code: .internalError) }
-			let options = try OpenId4VpUtils.resolveDcql(dcql, queryable: dcqlQueryable)
-			OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: options, policy: policy, sdJwtDocuments: dcqlQueryable.sdJwtDocuments, wrpVpWarnings: &wrpVpWarnings)
-			let policyViolationWarnings = wrpVpWarnings.mapValues { $0.map { PolicyViolation($0.message) } }
-			return .granted(warnings: policyViolationWarnings)
+			if let failure { return .notGranted(error: PolicyViolation(failure)) }
+			return .granted(warnings: wrpVpWarnings.mapValues { $0.map { PolicyViolation($0.message) } })
 		} catch {
-			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "WRP policy could not be created: \(error.localizedDescription)"))
-			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 			return trustConfig.wrprcVpTrustPolicy == .enforce ?
 				.notGranted(error: .init(error.localizedDescription)) :
 				.granted(warnings: ["": [.init(error.localizedDescription)]])
-	  }
+		}
+	}
+	#else
+	/// Validates a proximity request using native mdoc items when OpenID4VP is disabled.
+	func validateDeviceRequestCertificate(wrpac: Certificate?, deviceRequest: DeviceRequest, itemsRequested: RequestItems, documents: [IssuerSigned]) async throws -> Bool {
+		guard let wrprcData = registrationCertificate(in: deviceRequest) else { return false }
+		let failure: String?
+		do {
+			failure = try await validateRegistration(wrpac: wrpac, wrprcData: wrprcData) { policy in
+				try validateMdocScope(itemsRequested, documents: documents, policy: policy)
+			}
+		} catch {
+			failure = trustConfig.wrprcVpTrustPolicy == .enforce ? error.localizedDescription : nil
+		}
+		if let failure {
+			throw WalletError(description: "WRP registration certificate validation failed: \(failure)", code: .invalidWrprc)
+		}
+		return true
+	}
+
+	private func validateMdocScope(_ itemsRequested: RequestItems, documents: [IssuerSigned], policy: WrpRegistrationPolicy) throws {
+		var violations = [PresentationPolicyViolation]()
+		for (docType, namespaces) in itemsRequested {
+			guard documents.contains(where: { document in
+				document.issuerAuth.mso.docType == docType && namespaces.allSatisfy { namespace, items in
+					let issued = Set(document.issuerNameSpaces?[namespace]?.map(\.elementIdentifier) ?? [])
+					return items.allSatisfy { issued.contains($0.elementIdentifier) }
+				}
+			}) else {
+				throw WalletError(description: "Credential of type \(docType) cannot satisfy the requested claims", code: .credentialNotFound)
+			}
+			guard let credential = policy.credentials?.first(where: { $0.meta.doctypeValue == docType }) else {
+				violations.append(PresentationPolicyViolation(reason: .overAskedClaims(docType: docType, claims: nil), message: "Credential '\(docType)' is not declared in the registration certificate policy"))
+				continue
+			}
+			guard let permittedClaims = credential.claims else { continue }
+			let requestedPaths = namespaces.flatMap { namespace, items in
+				items.map { ClaimPath([.claim(name: namespace), .claim(name: $0.elementIdentifier)]) }
+			}
+			let extraPaths = requestedPaths.filter { path in
+				!permittedClaims.contains { claim in
+					let permitted = claim.path.value
+					return permitted.count <= path.value.count && zip(permitted, path.value).allSatisfy { $0.0.contains($0.1) }
+				}
+			}
+			if !extraPaths.isEmpty {
+				let fields = extraPaths.map { $0.value.map(\.description).joined(separator: "/") }.joined(separator: ", ")
+				violations.append(PresentationPolicyViolation(reason: .overAskedClaims(docType: docType, claims: extraPaths), message: "Credential '\(docType)' requests claims beyond policy scope. Extra fields: [\(fields)]"))
+			}
+		}
+		if !violations.isEmpty { wrpVpWarnings["proximity"] = violations }
+	}
+	#endif
+
+	private func registrationCertificate(in deviceRequest: DeviceRequest) -> Data? {
+		resetValidations()
+		var wrprcValues = [Data]()
+		for docR in deviceRequest.docRequests {
+			guard let extValue = docR.itemsRequest.requestInfo?.extensions?[Self.REG_CERT_REQUEST_INFO_KEY],
+				case let .byteString(bs) = extValue else { continue }
+			wrprcValues.append(Data(bs))
+		}
+		guard let wrprcData = wrprcValues.first else { return nil }
+		if wrprcValues.count < deviceRequest.docRequests.count { wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .wrprcNotRepeated, message: "WRPRC not repeated in every ItemsRequest.requestInfo")) }
+		if wrprcValues.dropFirst().contains(where: { $0 != wrprcData }) { wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .wrprcMismatch, message: "Different WRPRC values found in ItemsRequest.requestInfo")) }
+		return wrprcData
+	}
+
+	/// Returns the failure message when the active trust policy rejects the request.
+	private func validateRegistration(wrpac: Certificate?, wrprcData: Data, validateScope: (WrpRegistrationPolicy) throws -> Void) async throws -> String? {
+		do {
+			let (policy, warnings) = try await WrpRegistrationCertificateValidator.validateWrprcCore(trustConfig, wrpac: wrpac, wrprcData: wrprcData, statusCheck: statusCheck)
+			wrpVpRegistrationPolicy = policy
+			wrpVpWarnings[""] = warnings.map { PresentationPolicyViolation(from: $0) }
+			let enforceableReasons: Set<PresentationFailureReason> = [.expired, .statusRevoked, .statusSuspended, .statusApplicationSpecific, .statusMissing, .statusTrustError, .trustError, .invalidType]
+			if trustConfig.wrprcVpTrustPolicy == .enforce,
+			   let enforceable = wrpVpWarnings[""]?.first(where: { enforceableReasons.contains($0.reason) }) {
+				return enforceable.message
+			}
+			Self.validateEntitlements(policy: policy, expectedEntitlement: Self.serviceProviderEntitlement, wrpVpWarnings: &wrpVpWarnings)
+			try validateScope(policy)
+			return nil
+		} catch {
+			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "WRP policy could not be created: \(error.localizedDescription)"))
+			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
+			throw error
+		}
 	}
 
 	/// Warn when the WRPRC `entitlements` claim is present but does not include the expected operation.

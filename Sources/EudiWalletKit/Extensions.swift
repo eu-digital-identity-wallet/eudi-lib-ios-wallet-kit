@@ -17,8 +17,13 @@ Created on 09/11/2023
 */
 import Foundation
 import SensitivityAttribute
+#if openid4vci
 import OpenID4VCI
+import protocol OpenID4VCI.Networking
+#endif
+#if openid4vp
 import struct OpenID4VP.ClaimPath
+#endif
 import MdocDataModel18013
 import MdocSecurity18013
 import WalletStorage
@@ -29,14 +34,15 @@ import JSONWebSignature
 import protocol JSONWebAlgorithms.JWKRepresentable
 import struct JSONWebAlgorithms.SecKeyExtended
 import struct JSONWebKey.JWK
-import protocol OpenID4VCI.Networking
 import struct eudi_lib_sdjwt_swift.ClaimPath
 import eudi_lib_sdjwt_swift
+#if openid4vp
 import struct OpenID4VP.RegistrationCertificatePolicy
 import struct OpenID4VP.DCQL
 import typealias OpenID4VP.CertificateTrust
 import enum OpenID4VP.Authorization
 import struct OpenID4VP.PolicyViolation
+#endif
 
 extension String {
 	public func translated() -> String {
@@ -52,6 +58,7 @@ func secCall<Result>(_ body: (_ resultPtr: UnsafeMutablePointer<Unmanaged<CFErro
     return result
 }
 
+#if openid4vci
 func resolveProofTypeAttestationSupport(proofTypesSupported: [String: ProofTypeSupportedMeta]) -> (
 	jwtProofType: ProofTypeSupportedMeta?,
 	jwtProofTypeKeyAttestationRequirement: KeyAttestationRequirement?,
@@ -82,6 +89,7 @@ extension Display {
 		return MdocDataModel18013.DisplayMetadata(name: name, localeIdentifier: localeIdentifier, logo: logoMetadata, description: description, backgroundColor: backgroundColor, textColor: textColor, backgroundImageURL: backgroundImageURL)
 	}
 }
+#endif
 
 extension Bundle {
 	func getURLSchemas() -> [String]? {
@@ -123,10 +131,12 @@ extension Encodable {
 }
 
 extension WalletStorage.Document {
+	#if openid4vci
 	public var authorizePresentationUrl: String? {
 		guard status == .pending, let model = try? JSONDecoder().decode(PendingIssuanceModel.self, from: data), case .presentation_request_url(let urlString) = model.pendingReason else { return nil	}
 		return urlString
 	}
+	#endif
 
 	public var credentialOptions: CredentialOptions? {
 		let docMetadata: DocMetadata? = DocMetadata(from: metadata)
@@ -167,9 +177,11 @@ extension MdocDataModel18013.CoseKey {
 	}
 }
 
+#if openid4vci
 extension Claim {
 	var metadata: DocClaimMetadata { DocClaimMetadata(display: display?.map(\.displayMetadata), isMandatory: mandatory, claimPath: path.value.map(\.description), valueType: valueType) }
 }
+#endif
 
 extension Array where Element == DocClaimMetadata {
 	func convertToCborClaimMetadata(_ uiCulture: String?) -> (displayNames: [NameSpace: [String: String]], mandatory: [NameSpace: [String: Bool]], valueTypes: [NameSpace: [String: String]]) {
@@ -194,6 +206,7 @@ extension Array where Element == DocClaimMetadata {
 	}
 }
 
+#if openid4vci
 /// Codable wrapper to persist the essential fields of AuthorizedRequest
 struct AuthorizedRequestData: Codable {
 	let accessToken: IssuanceAccessToken
@@ -221,8 +234,10 @@ extension CredentialConfiguration {
 		return DocMetadata(credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier.value, docType: resolvedDocType, display: display, issuerDisplay: issuerDisplay, claims: claimMetadata, authorizedRequestData: authorizedRequestData, keyOptions: keyOptions, credentialOptions: credentialOptions)
 	}
 }
+#endif
 
 extension DocMetadata {
+	#if openid4vci
 	var storedAuthorizationLifetime: AuthorizationLifetime? {
 		authorizedRequestData
 			.flatMap { try? JSONDecoder().decode(AuthorizedRequestData.self, from: $0) }?
@@ -234,12 +249,14 @@ extension DocMetadata {
 			docType: docType, display: display, issuerDisplay: issuerDisplay, claims: claims,
 			authorizedRequestData: data, keyOptions: keyOptions, credentialOptions: credentialOptions)
 	}
+	#endif
 
 	func getMetadata(uiCulture: String?) -> (displayName: String?, display: [DisplayMetadata]?, issuerDisplay: [DisplayMetadata]?, credentialIssuerIdentifier: String?, configurationIdentifier: String?, claimMetadata: [DocClaimMetadata]?) {
 		guard let claims else { return (nil, nil, nil, nil, nil, nil) }
 		return (getDisplayName(uiCulture), display, issuerDisplay, credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier,  claims)
 	}
 
+	#if openid4vci
 	/// Downloads all remote images referenced in the credential `display` metadata and replaces their
 	/// URLs with inline `data:` URIs. This prevents issuers from learning when a user views a credential
 	/// (privacy) and eliminates network latency at display time. URLs that cannot be fetched are left unchanged.
@@ -253,8 +270,10 @@ extension DocMetadata {
 		}
 		return DocMetadata(credentialIssuerIdentifier: credentialIssuerIdentifier, configurationIdentifier: configurationIdentifier, docType: docType, display: downloadedDisplay, issuerDisplay: issuerDisplay, claims: claims, authorizedRequestData: authorizedRequestData, keyOptions: keyOptions, credentialOptions: credentialOptions)
 	}
+	#endif
 }
 
+#if openid4vci
 extension DisplayMetadata {
 	/// Returns a copy of this `DisplayMetadata` with any http(s) image URLs replaced by inline `data:` URIs.
 	func downloadingImages(networking: any Networking) async -> DisplayMetadata {
@@ -286,6 +305,7 @@ extension DisplayMetadata {
 		}
 	}
 }
+#endif
 
 extension DocKeyInfo {
 	static var `default`: Self { DocKeyInfo(secureAreaName: SoftwareSecureArea.name, batchSize: 1, credentialPolicy: .rotateUse) }
@@ -307,7 +327,7 @@ extension JSON {
 				let locSexValue = NSLocalizedString(isex == 1 ? "male" : "female", comment: "")
 				return (.integer(UInt64(intValue)), locSexValue)
 			}
-			if name == JWTClaimNames.issuedAt || name == JWTClaimNames.expirationTime {
+			if name == "iat" || name == "exp" {
 				let date = Date(timeIntervalSince1970: TimeInterval(intValue))
 				let isoDateStr = ISO8601DateFormatter().string(from: date)
 				return (.date(isoDateStr), date.formatted(date: .complete, time: .omitted))
@@ -364,7 +384,7 @@ extension JSON {
 		if key == "_sd" || key == "_sd_alg" || key == "..." { return nil } // internal SD-JWT digest elements
 		if key == "cnf", type == .dictionary { return nil } // members used to identify the proof-of-possession key.
 		if key == "status", type == .dictionary, self["status_list"].type == .dictionary { return nil } // status list.
-		if key == "assurance_level" || key == JWTClaimNames.issuer || key == JWTClaimNames.audience, type == .string {  return nil }
+		if key == "assurance_level" || key == "iss" || key == "aud", type == .string {  return nil }
 		if key == "vct", type == .string  { return nil }
 		let path = pathPrefix + [key]
 		guard let pair = getDataValue(name: key, valueType: valueType) else { return nil}
@@ -396,9 +416,11 @@ extension JSON {
 }
 
 
+#if openid4vp
 extension SecureAreaSigner: eudi_lib_sdjwt_swift.AsyncSignerProtocol {
 	func signAsync(_ data: Data) async throws -> Data { try await sign(data) }
 }
+#endif
 
 extension JSON {
 	func extractDigestAlgorithm() throws -> String {
@@ -415,6 +437,7 @@ extension JSON {
 	}
 }
 
+#if openid4vci
 extension IdentityAndAccessManagementMetadata {
   public var clientAttestationPopSigningAlgValuesSupported: [JWSAlgorithm]? {
     switch self {
@@ -425,6 +448,7 @@ extension IdentityAndAccessManagementMetadata {
     }
   }
 }
+#endif
 
 extension ECPublicKey: @retroactive @unchecked Sendable {}
 
@@ -449,6 +473,7 @@ extension ECCurveType {
 	}
 }
 
+#if openid4vci
 extension BindingKey {
 
   static func createSigner(with header: JWSHeader, and payload: Payload, for privateKey: SigningKeyProxy, and signatureAlgorithm: SignatureAlgorithm) async throws -> Signer {
@@ -478,7 +503,7 @@ class PrecomputedSigner: JOSESwift.SignerProtocol {
     return signature
   }
 }
-
+#endif
 
 extension DocClaim {
 	var claimPath: eudi_lib_sdjwt_swift.ClaimPath {
@@ -535,6 +560,7 @@ extension MdocDataModel18013.CoseKey {
 	}
 }
 
+#if openid4vci
 extension SigningKeyProxy: @retroactive JWKRepresentable {
 	/// get the public JWK representation
 	public var jwkRepresentation: JSONWebKey.JWK {
@@ -556,6 +582,7 @@ extension SigningKeyProxy: @retroactive JWKRepresentable {
 		}
 	}
 }
+#endif
 
 extension JSONWebKey.JWK {
 	/// Converts a jose-swift `JWK` struct to a JOSESwift `JWK` protocol existential.
@@ -577,6 +604,7 @@ extension JOSESwift.JWK {
 	}
 }
 
+#if openid4vci
 extension CredentialOfferRequest {
 	func recoverMetadataError(
 		from resolverError: Error,
@@ -665,7 +693,9 @@ extension EudiWallet {
 		return credentialIssuer
 	}
 }
+#endif
 
+#if openid4vp
 extension OpenID4VP.ClaimPath {
 	var mdocClaimPath: MdocDataModel18013.ClaimPath {
 		MdocDataModel18013.ClaimPath(value.map { element in
@@ -713,8 +743,11 @@ extension RegistrationCertificatePolicy {
 	}
 
 }
+#endif
 
+#if openid4vci
 /// Use the algorithms advertised for the proof that will be sent.
 func resolveProofSigningAlgorithms(proofTypesSupported: [String: ProofTypeSupportedMeta], useAttestation: Bool) -> [String] {
 	proofTypesSupported[useAttestation ? "attestation" : "jwt"]?.algorithms ?? []
 }
+#endif

@@ -87,6 +87,32 @@ dependencies: [
     .product(name: "EudiWalletKit", package: "eudi-lib-ios-wallet-kit"),
 ]
 ```
+
+### SwiftPM traits
+
+Both traits are enabled by default. The `openid4vci` trait enables OpenID4VCI issuance, and `openid4vp` enables OpenID4VP remote presentation. Each trait includes its protocol APIs and SwiftPM product dependency. Storage, document status checks, and BLE proximity presentation remain available with an empty trait set.
+
+Pass an explicit trait set to choose which protocols to include. Set `walletKitVersion` to a release that provides the traits.
+
+```swift
+.package(
+    url: "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit.git",
+    from: walletKitVersion,
+    traits: ["openid4vp"]
+)
+```
+
+Use `["openid4vci"]` for issuance only, `[]` for neither protocol, or omit the `traits` argument for both. Dynamic issuance that asks the wallet to present credentials over OpenID4VP needs both traits.
+
+Run the test suite from the package root to verify each trait configuration.
+
+| Configuration | Command |
+| --- | --- |
+| Both traits (default) | `swift test` |
+| Issuance only | `swift test --traits openid4vci` |
+| Remote presentation only | `swift test --traits openid4vp` |
+| Neither trait | `swift test --disable-default-traits` |
+
 ## Reference
 Detailed documentation is provided in the DocC documentation [here](https://eu-digital-identity-wallet.github.io/eudi-lib-ios-wallet-kit/documentation/eudiwalletkit/)
 

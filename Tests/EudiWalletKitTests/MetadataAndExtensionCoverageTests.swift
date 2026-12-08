@@ -1,5 +1,7 @@
 import Foundation
+#if openid4vci
 import OpenID4VCI
+#endif
 import SwiftyJSON
 import Testing
 import MdocDataModel18013
@@ -75,6 +77,7 @@ struct MetadataAndExtensionCoverageTests {
         #expect(Data(base64urlEncoded: "not valid !") == nil)
     }
 
+    #if openid4vci
     @Test("Extracts the credential issuer from valid offer URLs and rejects malformed offers")
     func extractsCredentialIssuerFromOfferUri() {
         let offer = #"{"credential_issuer":"https://issuer.example/tenant"}"#
@@ -197,8 +200,10 @@ struct MetadataAndExtensionCoverageTests {
         #expect(jwtSupport.supportsJwtProofTypeWithAttestation)
         #expect(!jwtSupport.supportsAttestationProofType)
     }
+    #endif
 }
 
+#if openid4vci
 private struct DisplayImageNetworking: Networking {
     var fails = false
 
@@ -212,3 +217,4 @@ private struct DisplayImageNetworking: Networking {
         try await data(from: request.url ?? URL(string: "https://issuer.example")!)
     }
 }
+#endif

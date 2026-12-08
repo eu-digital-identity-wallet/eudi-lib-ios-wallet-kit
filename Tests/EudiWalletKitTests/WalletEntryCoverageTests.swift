@@ -43,6 +43,7 @@ struct WalletEntryCoverageTests {
         #expect(session.uiError?.code == .noDocumentsAvailable)
     }
 
+    #if openid4vp
     @Test("Presentation flow preserves the empty-wallet failure in its session")
     func flowWithoutDocuments() async throws {
         let wallet = try makeWallet()
@@ -54,6 +55,7 @@ struct WalletEntryCoverageTests {
         #expect(session.status == .error)
         #expect(session.uiError?.code == .noDocumentsAvailable)
     }
+    #endif
 
     @Test("Fault service propagates its configured error from each operation")
     func faultServiceOperations() async throws {

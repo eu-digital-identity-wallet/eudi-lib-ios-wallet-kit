@@ -91,26 +91,14 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	/// - Parameter requests: Request information
 	func decodeRequest(_ requests: [UserRequestInfo]) throws {
 		guard docIdToPresentInfo.count > 0 else { throw WalletError(description: "No documents added to session ", code: .noDocumentsAvailable)}
-		if let service = presentationService as? OpenId4VpService {
-			readerAuthenticationStatus = service.readerAuthenticationStatus
-		} else {
-			let results = requests.flatMap { $0.readerAuthResults.values }
-			if !results.isEmpty, results.allSatisfy(\.isValidated) {
-				readerAuthenticationStatus = .authenticated
-			} else if results.contains(where: { !$0.isValidated && ($0.authBytes != nil || $0.certificateChain != nil) }) {
-				readerAuthenticationStatus = .failed
-			} else {
-				// Optional reader authentication may be absent with an informational message.
-				readerAuthenticationStatus = .notEvaluated
-			}
-		}
+		readerAuthenticationStatus = authenticationStatus(for: requests)
 		// show the items as checkboxes
 		disclosedDocumentSets.removeAll()
 		for request in requests {
 			var disclosedElements = [DocElements]()
 			for (docId, docPresentInfo) in docIdToPresentInfo {
 				let docType = docPresentInfo.docType
-				let requestFormat = request.docDataFormats[docId] ?? request.docDataFormats[docType]  ?? request.docDataFormats.first(where: { OpenId4VpUtils.vctToDocTypeMatch($0.key, docType)})?.value
+				let requestFormat = request.docDataFormats[docId] ?? request.docDataFormats[docType]  ?? request.docDataFormats.first(where: { SdJwtUtils.vctToDocTypeMatch($0.key, docType)})?.value
 				if requestFormat != docPresentInfo.docDataFormat  { continue }
 				switch requestFormat {
 					case .cbor:
@@ -135,16 +123,30 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			if disclosedElements.count == 0 { throw WalletError(description: Self.notAvailableStr, localizationKey: "request_data_no_document", code: .noDocumentsAvailable) }
 			let warningsKey = if presentationService.flow == .ble { presentationService.wrpVerifierWarnings?.keys.first(where: { !$0.isEmpty }) } else { request.requestName }
 			let warningSet: [PresentationPolicyViolation]? = if let warnings = presentationService.wrpVerifierWarnings, let warningsKey { warnings[warningsKey] } else { nil }
+			#if openid4vp
 			let transactions = (presentationService as? OpenId4VpService)?.transactionDataByRequest[request.requestName ?? ""] ?? [:]
 			let openIdService = presentationService as? OpenId4VpService
 			let selections = openIdService?.credentialSelections[request.requestName ?? ""] ?? []
 			disclosedDocumentSets.append(DisclosedDocumentSet(docElements: disclosedElements, warnings: warningSet, transactionData: transactions, requestName: request.requestName,
 				credentialSelections: selections, credentialQueries: openIdService?.dcql.map { CredentialQuerySelection.metadata($0, option: selections) } ?? [],
 				credentialSets: openIdService?.dcql?.credentialSets))
+			#else
+			disclosedDocumentSets.append(DisclosedDocumentSet(docElements: disclosedElements, warnings: warningSet, requestName: request.requestName))
+			#endif
 		} // next request
 		wrpVerifierPolicy = presentationService.wrpVerifierPolicy
 		wrpVerifierWarnings = presentationService.wrpVerifierWarnings
 		status = .requestReceived
+	}
+
+	private func authenticationStatus(for requests: [UserRequestInfo]) -> ReaderAuthenticationStatus {
+		#if openid4vp
+		if let service = presentationService as? OpenId4VpService { return service.readerAuthenticationStatus }
+		#endif
+		let results = requests.flatMap { $0.readerAuthResults.values }
+		if !results.isEmpty, results.allSatisfy(\.isValidated) { return .authenticated }
+		if results.contains(where: { !$0.isValidated && ($0.authBytes != nil || $0.certificateChain != nil) }) { return .failed }
+		return .notEvaluated
 	}
 
 	static let notAvailableStr = "The requested document is not available in your EUDI Wallet. Please contact the authorised issuer for further information."
@@ -206,7 +208,9 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			do {
 				try await decodeRequest(request)
 			} catch {
+				#if openid4vp
 				await (presentationService as? OpenId4VpService)?.dispatchUnsatisfiableRequest()
+				#endif
 				throw error
 			}
 			return request
@@ -218,14 +222,27 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 				readerAuthenticationStatus = .failed
 				readerLegalName = nil
 				disclosedDocumentSets.removeAll()
+				#if openid4vp
 				if let service = presentationService as? OpenId4VpService {
 					readerCertIssuer = service.readerCertificateIssuer.map(MdocHelpers.getCN(from:))
 					readerCertValidationMessage = service.readerCertificateValidationMessage
 				}
+				#endif
+
 			}
 			await setError(error.localizedDescription, localizationKey: walletError?.localizationKey, code: walletError?.code ?? .internalError, innerError: error)
 			return nil
 		}
+	}
+
+	private func presentedDocumentIds(completed: Bool, selectedItems: RequestItems) -> [String] {
+		if let bleService = presentationService as? BlePresentationService {
+			return bleService.documentIds + (bleService.zkpDocumentIds ?? [])
+		}
+		#if openid4vp
+		if let openIdService = presentationService as? OpenId4VpService { return openIdService.presentedDocumentIds }
+		#endif
+		return completed ? Array(selectedItems.keys) : []
 	}
 
 	func updateKeyBatchInfoAndDeleteCredentialIfNeeded(presentedIds: [Document.ID], zkpDocumentIds: [Document.ID]?) async throws {
@@ -253,21 +270,26 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	///   - onSuccess: Callback invoked on successful response with an optional redirect URL
 	public func sendResponse(userAccepted: Bool, itemsToSend: RequestItems, deviceNameSpacesToSend: RequestDeviceNameSpaces? = nil, requestName: String? = nil, onCancel: (() -> Void)? = nil, onSuccess: (@Sendable (URL?) -> Void)? = nil) async throws {
 		do {
+			#if openid4vp
 			if presentationService is OpenId4VpService {
 				let authentication = await MainActor.run { readerAuthenticationStatus }
 				guard authentication == .authenticated || authentication == .authenticatedWithUntrustedCertificate || authentication == .notApplicable else {
 					throw WalletError(description: "No successfully decoded presentation request", code: .notSecuredRequest)
 				}
 			}
+			#endif
+
 			await MainActor.run { status = .userSelected }
 			let action = { [self] in
+				#if openid4vp
 				if let service = presentationService as? OpenId4VpService {
 					try await service.sendResponse(userAccepted: userAccepted, itemsToSend: itemsToSend,
 						deviceNameSpacesToSend: deviceNameSpacesToSend, authenticationContext: localAuthenticationContext, requestName: requestName, onSuccess: onSuccess)
-				} else {
-					try await presentationService.sendResponse(userAccepted: userAccepted, itemsToSend: itemsToSend,
-						deviceNameSpacesToSend: deviceNameSpacesToSend, authenticationContext: localAuthenticationContext, onSuccess: onSuccess)
+					return true
 				}
+				#endif
+				try await presentationService.sendResponse(userAccepted: userAccepted, itemsToSend: itemsToSend,
+					deviceNameSpacesToSend: deviceNameSpacesToSend, authenticationContext: localAuthenticationContext, onSuccess: onSuccess)
 				return true
 			}
 			let didSend = try await EudiWallet.authorizedAction(action: action, disabled: !userAuthenticationRequired || !userAccepted,
@@ -279,14 +301,7 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			}
 			await presentationService.persistTransactionLog()
 			let completed = presentationService.transactionLog.transactionResult == .completed
-			let presentedIds: [String]
-			if let bleService = presentationService as? BlePresentationService {
-				presentedIds = bleService.documentIds + (bleService.zkpDocumentIds ?? [])
-			} else if let openIdService = presentationService as? OpenId4VpService {
-				presentedIds = openIdService.presentedDocumentIds
-			} else {
-				presentedIds = completed ? Array(itemsToSend.keys) : []
-			}
+			let presentedIds = presentedDocumentIds(completed: completed, selectedItems: itemsToSend)
 			try await updateKeyBatchInfoAndDeleteCredentialIfNeeded(presentedIds: presentedIds, zkpDocumentIds: presentationService.zkpDocumentIds)
 			guard completed else { return }
 			await MainActor.run { status = .responseSent; storageManager?.objectWillChange.send() }

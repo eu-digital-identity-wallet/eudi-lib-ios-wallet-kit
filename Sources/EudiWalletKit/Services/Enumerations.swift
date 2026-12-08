@@ -24,11 +24,15 @@ import WalletStorage
 /// Data exchange flow type
 public enum FlowType: Codable, Hashable, Sendable {
 	case ble
+	#if openid4vp
 	case openid4vp(qrCode: Data)
+	#endif
 	case other
 	/// True if proximity flow type (currently ``ble``)
 	public var isProximity: Bool { switch self { case .ble: true; default: false } }
+	#if openid4vp
 	public var qrCode: Data? { if case let .openid4vp(qrCode) = self { qrCode} else { nil} }
+	#endif
 }
 
 extension SignedSDJWT: @retroactive @unchecked Sendable {}
@@ -38,7 +42,9 @@ public enum DocTypedData: Sendable {
 	case sdJwt(SignedSDJWT)
 }
 
+#if openid4vci
 public enum PopUsage: String, Sendable {
 	case dpop = "DPoP"
 	case clientAttestation = "Client Attestation"
 }
+#endif

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#if openid4vci
 import Foundation
 import struct os.OSAllocatedUnfairLock
 import OpenID4VCI
@@ -1855,3 +1856,4 @@ fileprivate extension ClaimPath {
 	/// The path components joined with a dot, for example `address.postal_code`.
 	var dottedName: String { value.map(\.description).joined(separator: ".") }
 }
+#endif

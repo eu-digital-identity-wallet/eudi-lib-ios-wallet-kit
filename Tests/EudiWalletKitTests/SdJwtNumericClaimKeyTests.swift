@@ -1,3 +1,4 @@
+#if openid4vp
 import Testing
 import Foundation
 import CryptoKit
@@ -80,3 +81,4 @@ struct SdJwtNumericClaimKeyTests {
 		#expect(selection.claimQueries.map(\.path) == [ageOver("16")])
 	}
 }
+#endif

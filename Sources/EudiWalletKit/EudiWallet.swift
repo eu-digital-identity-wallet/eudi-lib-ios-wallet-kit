@@ -29,8 +29,9 @@ import SensitivityAttribute
 #if canImport(UIKit)
 import UIKit
 #endif
-import protocol OpenID4VCI.Networking
+#if openid4vci
 import OpenID4VCI
+#endif
 import eudi_lib_sdjwt_swift
 import struct MdocDataModel18013.StatusList
 
@@ -51,17 +52,26 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	}
 	/// Status list tokens verified with the current `trustConfig`.
 	private var statusTokenCache = StatusListTokenCache()
+	#if openid4vp
 	/// OpenID4VP configuration
-	public var openID4VpConfig: OpenId4VpConfiguration
+	public var openID4VpConfig = OpenId4VpConfiguration()
+	#endif
+
 	public var wrpRegistrationValidator: WrpVpRegistrationValidator
 	/// transaction logger
 	public var transactionLogger: (any TransactionLogger)?
+	#if openid4vci
 	/// OpenID4VCI issuer parameters
 	public private(set) var openID4VciConfigurations: [String: OpenId4VciConfiguration]?
 	/// Can be used to set a custom networking client for network requests during OpenID4VCI operations.
 	let networkingVci: OpenID4VCINetworking
+	#endif
+
+	#if openid4vp
 	/// Can be used to set a custom networking client for network requests during OpenID4VP operations.
 	let networkingVp: OpenID4VPNetworking
+	#endif
+
 	/// Optional model factory type to create custom stronly-typed models
 	public private(set) var modelFactory: (any DocClaimsDecodableFactory)?
 	/// Ble transfer mode
@@ -73,6 +83,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Local authentication context reused by wallet operations.
 	public var localAuthenticationContext = ThreadSafeAuthContext()
 
+	#if openid4vci && openid4vp
 	/// Initialize a wallet instance using a configuration object.
 	/// - Parameters:
 	///   - eudiWalletConfig: Wallet configuration containing user preferences and settings.
@@ -86,15 +97,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///   - modelFactory: The factory for creating Mdoc models. Optional.
 	///   - zkSystemRepository: Repository for zk system parameters. Optional.
 	///   - trustMarkSource: Static information or a dynamic Trust Mark provider. Defaults to disabled.
-	///   - trustConfig: Trust configuration describing trust anchors and trust failure handling. Optional.
-	///
 	/// - Throws: An error if initialization fails.
-	///
-	/// ```swift
-	/// let config = EudiWalletConfiguration(trustedReaderCertificates: [Data(name: "eudi_pid_issuer_ut", ext: "der")!])
-	/// let wallet = try! EudiWallet(eudiWalletConfig: config)
-	/// ```
-	public init(
+	public convenience init(
 		eudiWalletConfig: EudiWalletConfiguration,
 		trustConfig: TrustConfiguration,
 		storageService: (any DataStorageService)? = nil,
@@ -107,18 +111,97 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		zkSystemRepository: ZkSystemRepository? = nil,
 		trustMarkSource: TrustMarkSource? = nil
 	) throws {
-		try Self.validateServiceParams(serviceName: eudiWalletConfig.serviceName)
 		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
-		Self.initializeLogging(eudiWalletConfig)
-		self.eudiWalletConfig = eudiWalletConfig
+		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
+			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
+			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
+		if let openID4VpConfig { self.openID4VpConfig = openID4VpConfig }
+		self.openID4VciConfigurations = openID4VciConfigurations
+		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
+	}
+	#elseif openid4vci
+	/// Initializes a wallet with optional OpenID4VCI issuer configurations.
+	public convenience init(
+		eudiWalletConfig: EudiWalletConfiguration,
+		trustConfig: TrustConfiguration,
+		storageService: (any DataStorageService)? = nil,
+		openID4VciConfigurations: [String: OpenId4VciConfiguration]? = nil,
+		networking: (any NetworkingProtocol)? = nil,
+		secureAreas: [any SecureArea]? = nil,
+		transactionLogger: (any TransactionLogger)? = nil,
+		modelFactory: (any DocClaimsDecodableFactory)? = nil,
+		zkSystemRepository: ZkSystemRepository? = nil,
+		trustMarkSource: TrustMarkSource? = nil
+	) throws {
+		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
+		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
+			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
+			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
+		self.openID4VciConfigurations = openID4VciConfigurations
+		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
+	}
+	#elseif openid4vp
+	/// Initializes a wallet with optional OpenID4VP settings.
+	public convenience init(
+		eudiWalletConfig: EudiWalletConfiguration,
+		trustConfig: TrustConfiguration,
+		storageService: (any DataStorageService)? = nil,
+		openID4VpConfig: OpenId4VpConfiguration? = nil,
+		networking: (any NetworkingProtocol)? = nil,
+		secureAreas: [any SecureArea]? = nil,
+		transactionLogger: (any TransactionLogger)? = nil,
+		modelFactory: (any DocClaimsDecodableFactory)? = nil,
+		zkSystemRepository: ZkSystemRepository? = nil,
+		trustMarkSource: TrustMarkSource? = nil
+	) throws {
+		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
+			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
+			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
+		if let openID4VpConfig { self.openID4VpConfig = openID4VpConfig }
+	}
+	#else
+	/// Initializes a wallet for storage and proximity presentation.
+	public convenience init(
+		eudiWalletConfig: EudiWalletConfiguration,
+		trustConfig: TrustConfiguration,
+		storageService: (any DataStorageService)? = nil,
+		networking: (any NetworkingProtocol)? = nil,
+		secureAreas: [any SecureArea]? = nil,
+		transactionLogger: (any TransactionLogger)? = nil,
+		modelFactory: (any DocClaimsDecodableFactory)? = nil,
+		zkSystemRepository: ZkSystemRepository? = nil,
+		trustMarkSource: TrustMarkSource? = nil
+	) throws {
+		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
+			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
+			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
+	}
+	#endif
+
+	private init(
+		configuration: EudiWalletConfiguration,
+		trustConfig: TrustConfiguration,
+		storageService: (any DataStorageService)?,
+		networking: (any NetworkingProtocol)?,
+		secureAreas: [any SecureArea]?,
+		transactionLogger: (any TransactionLogger)?,
+		modelFactory: (any DocClaimsDecodableFactory)?,
+		zkSystemRepository: ZkSystemRepository?,
+		trustMarkSource: TrustMarkSource?
+	) throws {
+		try Self.validateServiceParams(serviceName: configuration.serviceName)
+		Self.initializeLogging(configuration)
+		self.eudiWalletConfig = configuration
 		self.trustConfig = trustConfig
 		self.trustMarkManager = trustMarkSource.map { TrustMarkManager(source: $0, networking: networking ?? URLSession.shared) }
-		self.openID4VpConfig = openID4VpConfig ?? OpenId4VpConfiguration()
 		self.transactionLogger = transactionLogger
-		self.openID4VciConfigurations = openID4VciConfigurations
+		#if openid4vci
 		self.networkingVci = OpenID4VCINetworking(networking: networking ?? URLSession.shared)
+		#endif
+		#if openid4vp
 		self.networkingVp = OpenID4VPNetworking(networking: networking ?? URLSession.shared)
-		self.wrpRegistrationValidator = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: nil)
+		#endif
+		self.wrpRegistrationValidator = WrpVpRegistrationValidator(trustConfig: trustConfig)
 		let storageServiceObj = storageService ?? KeyChainStorageService(serviceName: self.eudiWalletConfig.serviceName, accessGroup: self.eudiWalletConfig.accessGroup)
 		self.modelFactory = modelFactory
 		self.zkSystemRepository = zkSystemRepository
@@ -133,7 +216,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			if SecureEnclave.isAvailable { SecureAreaRegistry.shared.register(secureArea: SecureEnclaveSecureArea.create(storage: kcSks)) }
 			SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: kcSks))
 		}
-		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
 	}
 
 	/// Helper method to return a file URL from a file name.
@@ -200,6 +282,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		didBootstrapLoggingSystem = true
 	}
 
+	#if openid4vci
 	/// Register OpenID4VCI services for each configuration.
 	/// - Parameter configurations: A dictionary of OpenId4VciConfiguration objects keyed by an arbitrary issuer name
 	public func registerOpenId4VciServices(_ configurations: [String: OpenId4VciConfiguration]) throws {
@@ -313,6 +396,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let vciService = try await resolveVCIService(issuerName: issuerName)
 		return try await vciService.createKeyBatchWithAttestation(id: id, credentialOptions: credentialOptions, keyOptions: keyOptions, nonce: nonce)
 	}
+	#endif
 
 	func getDocumentMetadata(documentId: WalletStorage.Document.ID) async throws -> DocMetadata {
 		let status: DocumentStatus =  if storage.docModels.contains(where: { $0.id == documentId }) { .issued } else if storage.deferredDocuments.contains(where: { $0.id == documentId }) { .deferred } else if storage.pendingDocuments.contains(where: { $0.id == documentId }) { .pending } else { .issued }
@@ -322,6 +406,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return docMetadata
 	}
 
+	#if openid4vci
 	/// Returns the lifetime of the authorization behind a document's refresh token.
 	///
 	/// Documents issued in a batch get new credentials with the refresh token, so the validity of the credential stored at a
@@ -333,6 +418,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	public func getAuthorizationLifetime(documentId: WalletStorage.Document.ID) async throws -> AuthorizationLifetime? {
 		try await getDocumentMetadata(documentId: documentId).storedAuthorizationLifetime
 	}
+	#endif
 
 	/// Returns stored credential options for a previously issued document.
 	/// - Parameter documentId: The document identifier.
@@ -346,6 +432,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return credentialOptions
 	}
 
+	#if openid4vci
 	/// Reissue an existing document using previously stored issuance metadata and authorization data.
 	///
 	/// This method retrieves the document's metadata from storage and uses its credential issuer identifier
@@ -523,6 +610,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let issuerResponse = IssuerResponse(documents: documents.documents, failures: documents.failures, wrpIssuerWarnings: await vciService.wrpIssuerWarnings, wrpIssuerPolicy: await vciService.wrpIssuerPolicy)
 		return issuerResponse
 	}
+	#endif
 
 	/// Begin issuing a document by generating an issue request
 	///
@@ -757,6 +845,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			case .ble:
 				let bleSvc = try await BlePresentationService(parameters: parameters, authenticationContext: localAuthenticationContext, transportFactory: bleTransportFactory, wrpRegistrationValidator: wrpRegistrationValidator, deviceAlgorithm: eudiWalletConfig.deviceAlgorithm, readerPolicy: trustConfig.readerTrustPolicy)
 				return PresentationSession(presentationService: bleSvc, storageManager: storage, storageService: storageService, docIdToPresentInfo: docIdToPresentInfo, documentKeyIndexes: parameters.documentKeyIndexes, userAuthenticationRequired: eudiWalletConfig.userAuthenticationRequired, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
+			#if openid4vp
 			case .openid4vp(let qrCode):
 				let docTypeDisplayNames: [String: String] = Dictionary(documents.compactMap { doc in
 					guard let displayName = docIdToPresentInfo[doc.id]?.displayName else { return nil }
@@ -767,6 +856,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					trustConfig: trustConfig, wrpRegistrationValidator: wrpRegistrationValidator, docTypeDisplayNames: docTypeDisplayNames, deviceAlgorithm: eudiWalletConfig.deviceAlgorithm
 				)
 				return PresentationSession(presentationService: openIdSvc, storageManager: storage, storageService: storageService, docIdToPresentInfo: docIdToPresentInfo, documentKeyIndexes: parameters.documentKeyIndexes, userAuthenticationRequired: eudiWalletConfig.userAuthenticationRequired, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
+			#endif
 			default:
 				let fallbackError = WalletError(description: "Use beginPresentation(service:)", code: .internalError)
 				let faultService = FaultPresentationService(error: fallbackError)

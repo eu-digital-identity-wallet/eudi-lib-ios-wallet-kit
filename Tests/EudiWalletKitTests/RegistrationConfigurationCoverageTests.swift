@@ -2,8 +2,12 @@ import Foundation
 import MdocDataModel18013
 import MdocSecurity18013
 import JOSESwift
+#if openid4vci
 import OpenID4VCI
+#endif
+#if openid4vp
 import struct OpenID4VP.DCQL
+#endif
 import Testing
 import X509
 @testable import EudiWalletKit
@@ -44,12 +48,15 @@ struct RegistrationConfigurationCoverageTests {
         #expect(isEnforce(required.wrprcVpTrustPolicy))
         #expect(isEnforce(required.wrprcVciTrustPolicy))
 
+        #if openid4vci
         let ignored = trustConfig(signedMetadata: false)
         if case .ignoreSigned = ignored.issuerMetadataPolicy {} else {
             Issue.record("Expected unsigned metadata to be accepted when signature verification is disabled")
         }
+        #endif
     }
 
+    #if openid4vci
     @Test("WRPRC VCI failures grant warnings or deny issuance according to policy")
     func vciValidationFailurePolicy() async throws {
         let warningValidator = WrpVciRegistrationValidator(trustConfig: trustConfig(vci: .warning))
@@ -71,7 +78,9 @@ struct RegistrationConfigurationCoverageTests {
         let enforcingViolations = await enforcingValidator.wrpVciWarnings[""] ?? []
         #expect(enforcingViolations.contains { $0.reason == .wrpacDecodingFailed })
     }
+    #endif
 
+    #if openid4vp
     @Test("VP validation resets state and applies warning and enforce policy to malformed certificates")
     func vpValidationFailurePolicy() async throws {
         let certificateData = try #require(Data(name: "pidissuerca02_ut", ext: "der", from: Bundle.module))
@@ -106,7 +115,9 @@ struct RegistrationConfigurationCoverageTests {
         #expect(nonAsciiViolations.count == 1)
         #expect(nonAsciiViolations.first?.reason == .invalidCertificate)
     }
+    #endif
 
+    #if openid4vci
     @Test("VCI coverage checks identify uncovered formats and entitlement requirements")
     func vciCoverageAndEntitlements() throws {
         let mdocCoveredId = try CredentialConfigurationIdentifier(value: "mdoc-covered")
@@ -163,6 +174,7 @@ struct RegistrationConfigurationCoverageTests {
         #expect(entitlementWarnings[""]?.contains { $0.reason == .entitlementMissing(expected: IssuerEntitlements.pid) } == true)
         #expect(entitlementWarnings[""]?.contains { $0.reason == .entitlementMissing(expected: [IssuerEntitlements.qeaa, IssuerEntitlements.pubEaa, IssuerEntitlements.nonQEaa].joined(separator: " or ")) } == true)
     }
+    #endif
 
     @Test("Presentation policy violations map shared validation reasons and retain operation-specific reasons")
     func policyViolationReasonMapping() {
@@ -185,6 +197,7 @@ struct RegistrationConfigurationCoverageTests {
         }
     }
 
+    #if openid4vci
     @Test("OpenID4VCI configuration validates clients, registration policy, and proof-of-possession inputs")
     func openId4VciConfigurationBranches() async throws {
         let context = ThreadSafeAuthContext()
@@ -292,4 +305,5 @@ struct RegistrationConfigurationCoverageTests {
         #expect(dpopKeyId.hasPrefix("dpop-"))
         #expect(clientKeyId != dpopKeyId)
     }
+    #endif
 }

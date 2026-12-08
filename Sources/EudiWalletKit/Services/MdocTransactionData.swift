@@ -5,6 +5,7 @@
  * You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0
  */
 
+#if openid4vp
 import CryptoKit
 import MdocDataModel18013
 import OpenID4VP
@@ -55,3 +56,4 @@ enum MdocTransactionData {
         try requireQes(expectedValue != nil && bound, "The mdoc response does not bind the approved transaction data")
     }
 }
+#endif

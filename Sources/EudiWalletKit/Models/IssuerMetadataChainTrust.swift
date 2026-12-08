@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Foundation
 import MdocSecurity18013
 import OpenID4VCI
@@ -49,4 +50,5 @@ public struct IssuerMetadataChainTrust: CertificateChainTrust {
 		return await trustManager.validateCertTrustPath(chain: chainData).0
 	}
 }
+#endif
 #endif
