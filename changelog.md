@@ -120,9 +120,6 @@
 ## v0.63.1
 
 - Update Wallet Storage to 0.27.1 and SD-JWT to 0.15.1. Adapt the SD-JWT claims-verifier callback.
-
-## v0.63.0
-
 - Bind each issued credential to a distinct request key across response arrays and fail gracefully when the response cannot be matched to the keys.
 - Raise the minimum Swift tools version to 6.3.3. Update ISO 18013 Data Model and Data Transfer to 0.30.1 and Security to 0.31.3.
 
