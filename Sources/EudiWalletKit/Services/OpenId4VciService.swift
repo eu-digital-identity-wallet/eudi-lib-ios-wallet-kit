@@ -1103,9 +1103,9 @@ public actor OpenId4VciService {
 			}
 			let usedCredentialOptions = try await validateCredentialOptions(docTypeIdentifier: .identifier(docMetadata.configurationIdentifier), credentialOptions: credentialOptions)
 			let issueReq = try IssueRequest(id: deferredDoc.id, credentialOptions: usedCredentialOptions, keyOptions: keyOptions ?? docMetadata.keyOptions)
-			let data = try await pollDeferredIssuance(model: model, docMetadata: docMetadata)
+			let (outcome, issuer) = try await pollDeferredIssuance(model: model, docMetadata: docMetadata)
 			let lifetimeSource = AuthorizationLifetimeSource.inherited(docMetadata.storedAuthorizationLifetime)
-			if case .deferred(let model, _, let authorized) = data {
+			if case .deferred(let model, _, let authorized) = outcome {
 				let authorizedData = try JSONEncoder().encode(AuthorizedRequestData(from: authorized, lifetimeSource: lifetimeSource))
 				let metadata = docMetadata.replacingAuthorizedRequestData(authorizedData)
 				let updated = WalletStorage.Document(id: deferredDoc.id, docType: deferredDoc.docType, docDataFormat: deferredDoc.docDataFormat, data: try JSONEncoder().encode(model), docKeyInfo: deferredDoc.docKeyInfo, createdAt: deferredDoc.createdAt, modifiedAt: Date(), metadata: try JSONEncoder().encode(metadata), displayName: deferredDoc.displayName, status: .deferred)
@@ -1114,8 +1114,8 @@ public actor OpenId4VciService {
 				await storage.refreshPublishedVars()
 				return updated
 			}
-			guard case .issued(_, _, _, _) = data else { return deferredDoc }
-			return try await finalizeIssuing(issueOutcome: data, docType: deferredDoc.docType, format: deferredDoc.docDataFormat, issueReq: issueReq, deleteId: nil, lifetimeSource: lifetimeSource)
+			guard case .issued(_, _, _, _) = outcome else { return deferredDoc }
+			return try await finalizeIssuing(issueOutcome: outcome, docType: deferredDoc.docType, format: deferredDoc.docDataFormat, issueReq: issueReq, deleteId: nil, issuer: issuer, lifetimeSource: lifetimeSource)
 		} catch {
 			await logIssuanceFailure(ids: [deferredDoc.id], error: error)
 			throw error
@@ -1364,7 +1364,7 @@ public actor OpenId4VciService {
 				dataToSave = issueOutcome.getDataToSave(index: 0, format: format)
 				docMetadata = cc.convertToDocMetadata(authorized: authorized, lifetimeSource: lifetimeSource, keyOptions: issueReq.keyOptions, credentialOptions: issueReq.credentialOptions)
 				mandatoryClaims = cc.claims.filter { $0.mandatory == true }.map(\.path)
-        let docTypeOrVctOrScope = docType ?? cc.docType ?? cc.scope ?? ""
+				let docTypeOrVctOrScope = docType ?? cc.docType ?? cc.scope ?? ""
 				dkInfo.batchSize = dataPairs.count
 				docTypeToSave = if format == .cbor, dataToSave.count > 0 { (try IssuerSigned(data: [UInt8](dataToSave))).issuerAuth.mso.docType } else if format == .sdjwt, dataToSave.count > 0 { SdJwtUtils.getVctFromSdJwt(docData: dataToSave) ?? docTypeOrVctOrScope } else { docTypeOrVctOrScope }
 				displayName = cc.display.getName(uiCulture)
@@ -1499,7 +1499,7 @@ public actor OpenId4VciService {
 		}
 	}
 
-	func validateIssuedDocuments(_ issued: WalletStorage.Document, batch: [WalletStorage.Document]?, publicKeys: [Data]) async throws {
+	func validateIssuedDocuments(_ issued: WalletStorage.Document, batch: [WalletStorage.Document]?, publicKeys: [Data], mandatoryClaims: [ClaimPath] = []) async throws {
 		var pkCoseKeys = publicKeys.compactMap { try? CoseKey(data: [UInt8]($0)) }
 		guard pkCoseKeys.count == publicKeys.count else { throw WalletError(description: "Failed to parse public keys", code: .internalError) }
 		for doc in (batch ?? [issued]) {
