@@ -208,7 +208,9 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			do {
 				try await decodeRequest(request)
 			} catch {
+				#if openid4vp
 				await (presentationService as? OpenId4VpService)?.dispatchUnsatisfiableRequest()
+				#endif
 				throw error
 			}
 			return request
