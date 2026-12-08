@@ -19,6 +19,7 @@ import X509
 import struct MdocDataModel18013.StatusList
 import enum StatiumSwift.CredentialStatus
 import Logging
+import SensitivityAttribute
 
 typealias WrprcStatusCheck = @Sendable (StatusList, TrustConfiguration) async throws -> CredentialStatus
 
@@ -117,7 +118,7 @@ enum WrpRegistrationCertificateValidator {
 		let (isValid, reason) = try await x5cVerifyJwtOrCwt.validateTrust(wrprcToken, trustValidator: trustConfig.registrationTrustManager)
 		if !isValid {
 			let message = "\(wrprcToken.format.rawValue) trust error: \(reason ?? "")"
-			Self.logger.warning("\(message)")
+			Self.logger.warning("Registration certificate trust error", metadata: ["reason": "\(reason ?? "", sensitivity: .sensitive)"])
 			warnings.append(RegistrationPolicyViolation(reason: .trustError, message: message))
 		}
 		#endif

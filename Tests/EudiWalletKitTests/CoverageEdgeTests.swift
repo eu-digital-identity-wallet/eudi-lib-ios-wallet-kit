@@ -10,7 +10,7 @@ import X509
 
 @Suite("Coverage edge paths")
 struct CoverageEdgeTests {
-    @Test("File logging appends messages and merges event metadata over handler metadata")
+    @Test("File logging writes merged metadata after each message")
     func fileLoggingWritesAndMergesMetadata() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("wallet-log-\(UUID().uuidString).log")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -38,12 +38,14 @@ struct CoverageEdgeTests {
         ))
 
         let output = try String(contentsOf: url, encoding: .utf8)
-        #expect(output.contains("source=handler"))
-        #expect(output.contains("first entry"))
-        #expect(output.contains("source=event"))
-        #expect(output.contains("request=123"))
-        #expect(output.contains("second entry"))
-        #expect(output.split(separator: "\n").count == 2)
+        let lines = output.split(separator: "\n")
+        #expect(lines.count == 2)
+        let first = try #require(lines.first)
+        let second = try #require(lines.last)
+        #expect(first.hasSuffix(" first entry source=handler"))
+        let messageRange = try #require(second.range(of: " second entry "))
+        let fields = second[messageRange.upperBound...].split(separator: " ")
+        #expect(Set(fields) == ["source=event", "request=123"])
     }
 
     @Test("File logging reports an unavailable path")

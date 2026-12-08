@@ -19,6 +19,7 @@ import MdocSecurity18013
 import X509
 import OpenID4VCI
 import Logging
+import SensitivityAttribute
 import struct OpenID4VCI.PolicyViolation
 
 /// Validates the WRP registration certificate (WRPRC) of a credential issuer during OpenID4VCI issuance.
@@ -91,7 +92,7 @@ public actor WrpVciRegistrationValidator {
 			let reason: RegistrationFailureReason = .wrpacDecodingFailed
 			let violation = RegistrationPolicyViolation(reason: reason, message: error.localizedDescription)
 			wrpVciWarnings["", default: []].append(violation)
-			Self.logger.error("Error in validate registration certificate: \(error)")
+			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 			let policyViolation = PolicyViolation(error.localizedDescription)
 			return trustConfig.wrprcVciTrustPolicy == .enforce ?
 				.notGranted(error: policyViolation) :

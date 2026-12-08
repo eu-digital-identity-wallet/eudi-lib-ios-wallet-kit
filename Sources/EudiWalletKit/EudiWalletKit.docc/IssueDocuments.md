@@ -242,6 +242,41 @@ let config = OpenId4VciConfiguration(
 
 By default the library presents the authorization flow in an `ASWebAuthenticationSession`. An application can take over this step by providing its own ``AuthorizationFlowHandler`` in the ``OpenId4VciConfiguration/authorizationFlowHandler`` property. The handler receives the authorization URL and the configured redirect URI, presents the authorization flow however it wants (external browser, `SFSafariViewController`, or in any other custom way) and returns the full redirect URL once the authorization server redirects back. The redirect URL may alternatively contain a presentation request in case of <doc:IssueDocuments#Dynamic-issuance>.
 
+#### Cancelling issuance when another offer arrives
+
+Keep the issuance task in the object that coordinates credential offers. When a new QR code or deep link replaces the current offer, call `cancelCurrentIssuance()` before resolving and displaying the new offer. Call `issueAcceptedOffer` after the user approves that offer, passing the selected documents and any transaction code.
+
+```swift
+final class OfferIssuanceCoordinator {
+    private let wallet: EudiWallet
+    private var issuanceTask: Task<Void, Never>?
+
+    func issueAcceptedOffer(offerURI: String, docTypes: [OfferedDocModel], txCode: String? = nil, onCompletion: @escaping (Result<IssuerResponse, Error>) -> Void) {
+        issuanceTask?.cancel()
+        issuanceTask = Task { [weak self, wallet] in
+            let result: Result<IssuerResponse, Error>
+            do {
+                try Task.checkCancellation()
+                let response = try await wallet.issueDocumentsByOfferUrl(
+                    offerUri: offerURI,
+                    docTypes: docTypes,
+                    txCodeValue: txCode
+                )
+                result = .success(response)
+            } catch {
+                result = .failure(error)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.issuanceTask = nil
+            if case .failure(let error) = result, error is CancellationError { return }
+            onCompletion(result)
+        }
+    }
+}
+```
+
+The default handler dismisses its browser when the issuance task is cancelled. It also dismisses an active default authorization when a new one starts and ends the previous authorization with `CancellationError`. The example suppresses results from cancelled tasks so a previous offer cannot update the new offer's screen. A custom ``AuthorizationFlowHandler`` is responsible for dismissing its own browser and completing the authorization when its task is cancelled.
+
 ### Pre-Authorization code flow
 
 When Issuer supports the pre-authorization code flow, the resolved offer will also contain the corresponding
@@ -311,4 +346,14 @@ let reissued = try await wallet.reissueDocument(
     documentId: existingDocument.id,
     backgroundOnly: true,
 )
+```
+
+#### Authorization lifetime
+
+A reissuance that refreshes the stored tokens gets new credentials under the same authorization. Use `getAuthorizationLifetime(documentId:)` to read when that authorization was obtained and, if the issuer sent `authorization_expires_in` in the token response, when it ends. The lifetime is kept when the document is reissued, or its deferred credential is fetched, with refreshed tokens, and is replaced only when the issuer authorizes again. It is `nil` for documents issued without a refresh token and for documents stored before the lifetime was kept.
+
+```swift
+if let lifetime = try await wallet.getAuthorizationLifetime(documentId: document.id) {
+    print("Authorized on \(lifetime.issuedAt), until \(lifetime.expiresAt.map(String.init(describing:)) ?? "unknown")")
+}
 ```

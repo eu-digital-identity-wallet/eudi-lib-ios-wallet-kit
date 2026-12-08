@@ -19,6 +19,7 @@ import SwiftCBOR
 import MdocDataModel18013
 import WalletStorage
 import Logging
+import SensitivityAttribute
 import eudi_lib_sdjwt_swift
 
 /// Storage manager. Provides services and view models
@@ -91,10 +92,16 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 			if let mdoc {
 				mdoc.credentialsUsageCounts = try? await getCredentialsUsageCount(id: doc.id)
 				await MainActor.run { docModels.append(mdoc) }
-			} else { logger.error("Could not decode claims of \(doc.docType)") }
+			} else { logger.error("Could not decode document claims", metadata: ["document.type": "\(String(describing: doc.docType), sensitivity: .sensitive)"]) }
 			return mdoc
 		case .deferred:
-			await MainActor.run { deferredDocuments.append(doc) }
+			await MainActor.run {
+				if let index = deferredDocuments.firstIndex(where: { $0.id == doc.id }) {
+					deferredDocuments[index] = doc
+				} else {
+					deferredDocuments.append(doc)
+				}
+			}
 			return nil
 		case .pending:
 			await MainActor.run { pendingDocuments.append(doc) }

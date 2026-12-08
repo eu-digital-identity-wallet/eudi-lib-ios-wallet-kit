@@ -19,6 +19,7 @@ import MdocDataModel18013
 import WalletStorage
 import CryptoKit
 import Logging
+import SensitivityAttribute
 import eudi_lib_sdjwt_swift
 import SwiftyJSON
 import enum MdocDataModel18013.ClaimPathElement
@@ -26,6 +27,9 @@ import enum MdocDataModel18013.ClaimPathElement
 import struct OpenID4VP.ClaimPath
 #endif
 import JOSESwift
+#if openid4vci
+import protocol OpenID4VCI.Networking
+#endif
 
 public final class SdJwtUtils {
 
@@ -90,7 +94,7 @@ public final class SdJwtUtils {
 			guard let paylodData = Data(base64URLEncoded: payload), let payload = try? JSON(data: paylodData) else { logger.error("Failed to base64url decode payload"); return nil }
 			hashingAlg = try payload.extractDigestAlgorithm()
 			recreatedClaims = resolveNestedSdClaims(result.recreatedClaims, disclosures: sdJwt.disclosures, hashingAlg: hashingAlg ?? "sha-256", visit: visit)
-		} catch { logger.error("Failed to recreate claims from SDJWT: \(error)") }
+		} catch { logger.error("Failed to recreate claims from SDJWT", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"]) }
 		guard let recreatedClaims, let hashingAlg else { return nil }
 		return (recreatedClaims, hashingAlg)
 	}
@@ -223,3 +227,17 @@ public final class SdJwtUtils {
 		Self.vctToDocType(s1).hasPrefix(Self.vctToDocType(s2)) || Self.vctToDocType(s2).hasPrefix(Self.vctToDocType(s1))
 	}
 }
+
+#if openid4vci
+struct SdJwtIssuerNetworking: eudi_lib_sdjwt_swift.Networking {
+	let networking: any Networking
+
+	func data(from url: URL) async throws -> (Data, URLResponse) {
+		try await networking.data(from: url)
+	}
+
+	func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+		try await networking.data(for: request)
+	}
+}
+#endif

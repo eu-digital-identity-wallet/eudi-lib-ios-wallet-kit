@@ -24,6 +24,7 @@ import CryptoKit
 import StatiumSwift
 import SwiftCBOR
 import Logging
+import SensitivityAttribute
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -44,7 +45,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Trust Mark manager, available when a Trust Mark source is configured.
 	public let trustMarkManager: TrustMarkManager?
 	/// Wallet configuration
-	public var eudiWalletConfig: EudiWalletConfiguration { didSet { try? initializeLogging() } }
+	public var eudiWalletConfig: EudiWalletConfiguration
 	/// Trust configuration describing where trust anchors come from and how trust failures are handled.
 	public var trustConfig: TrustConfiguration {
 		didSet { statusTokenCache = StatusListTokenCache() }
@@ -110,13 +111,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		zkSystemRepository: ZkSystemRepository? = nil,
 		trustMarkSource: TrustMarkSource? = nil
 	) throws {
+		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
 		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
 			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
 			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
 		if let openID4VpConfig { self.openID4VpConfig = openID4VpConfig }
 		self.openID4VciConfigurations = openID4VciConfigurations
 		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
-		try? initializeLogging()
 	}
 	#elseif openid4vci
 	/// Initializes a wallet with optional OpenID4VCI issuer configurations.
@@ -132,12 +133,12 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		zkSystemRepository: ZkSystemRepository? = nil,
 		trustMarkSource: TrustMarkSource? = nil
 	) throws {
+		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
 		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
 			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
 			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
 		self.openID4VciConfigurations = openID4VciConfigurations
 		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
-		try? initializeLogging()
 	}
 	#elseif openid4vp
 	/// Initializes a wallet with optional OpenID4VP settings.
@@ -157,7 +158,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
 			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
 		if let openID4VpConfig { self.openID4VpConfig = openID4VpConfig }
-		try? initializeLogging()
 	}
 	#else
 	/// Initializes a wallet for storage and proximity presentation.
@@ -175,7 +175,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		try self.init(configuration: eudiWalletConfig, trustConfig: trustConfig, storageService: storageService,
 			networking: networking, secureAreas: secureAreas, transactionLogger: transactionLogger,
 			modelFactory: modelFactory, zkSystemRepository: zkSystemRepository, trustMarkSource: trustMarkSource)
-		try? initializeLogging()
 	}
 	#endif
 
@@ -191,6 +190,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		trustMarkSource: TrustMarkSource?
 	) throws {
 		try Self.validateServiceParams(serviceName: configuration.serviceName)
+		Self.initializeLogging(configuration)
 		self.eudiWalletConfig = configuration
 		self.trustConfig = trustConfig
 		self.trustMarkManager = trustMarkSource.map { TrustMarkManager(source: $0, networking: networking ?? URLSession.shared) }
@@ -252,33 +252,34 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		try FileManager.default.removeItem(at: logFileURL)
 	}
 
-	private static func shouldBootstrapLoggingSystem() -> Bool {
+	private static func initializeLogging(_ configuration: EudiWalletConfiguration) {
 		loggingBootstrapLock.lock()
 		defer { loggingBootstrapLock.unlock() }
-		guard !didBootstrapLoggingSystem else { return false }
-		didBootstrapLoggingSystem = true
-		return true
-	}
+		guard !didBootstrapLoggingSystem else { return }
 
-	private func initializeLogging() throws {
-		guard Self.shouldBootstrapLoggingSystem() else { return }
-		LoggingSystem.bootstrap { [logFileName = eudiWalletConfig.logFileName] label in
-			var handlers:[LogHandler] = []
-			if _isDebugAssertConfiguration() {
-				handlers.append(StreamLogHandler.standardOutput(label: label))
-			}
+		#if canImport(UIKit)
+		let logFileName = configuration.logFileName
+		#endif
+		let osLogSubsystem = configuration.osLogSubsystem
+		LoggingSystem.bootstrap { label in
+			let fileHandler: FileLogHandler?
 			#if canImport(UIKit)
 				if let logFileName {
 					do {
 						let logFileURL = try Self.getLogFileURL(logFileName)
 						guard let logFileURL else { throw WalletError(description: "Cannot create URL for file name \(logFileName)", code: .fileAccessError) }
-						let fileLogger = try FileLogging(to: logFileURL)
-						handlers.append(FileLogHandler(label: label, fileLogger: fileLogger))
+						fileHandler = try FileLogHandler(label: label, localFile: logFileURL)
 					} catch { fatalError("Logging setup failed: \(error.localizedDescription)") }
-				}
+				} else { fileHandler = nil }
+			#else
+				fileHandler = nil
 			#endif
-			return MultiplexLogHandler(handlers)
+			return WalletLogHandlerFactory.make(
+				label: label, osLogSubsystem: osLogSubsystem,
+				includeStandardOutput: _isDebugAssertConfiguration(), fileHandler: fileHandler
+			)
 		}
+		didBootstrapLoggingSystem = true
 	}
 
 	#if openid4vci
@@ -405,6 +406,20 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return docMetadata
 	}
 
+	#if openid4vci
+	/// Returns the lifetime of the authorization behind a document's refresh token.
+	///
+	/// Documents issued in a batch get new credentials with the refresh token, so the validity of the credential stored at a
+	/// given time says little about the document. The authorization's lifetime does not change on reissuance with refreshed
+	/// tokens, so wallets can show it instead.
+	/// - Parameter documentId: The document identifier.
+	/// - Returns: The lifetime, or `nil` if the document was issued without a refresh token or stored before lifetimes were kept.
+	/// - Throws: If document metadata is not found.
+	public func getAuthorizationLifetime(documentId: WalletStorage.Document.ID) async throws -> AuthorizationLifetime? {
+		try await getDocumentMetadata(documentId: documentId).storedAuthorizationLifetime
+	}
+	#endif
+
 	/// Returns stored credential options for a previously issued document.
 	/// - Parameter documentId: The document identifier.
 	/// - Returns: The credential options persisted in document metadata.
@@ -482,13 +497,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 
 	/// Request a deferred issuance based on a stored deferred document. On success, the deferred document is replaced with the issued document.
 	///
-	/// The caller does not need to reload documents, storage manager collections are updated.
+	/// If issuance is still pending, the updated deferred document is saved and published.
 	/// - Parameters:
 	///   - issuerName: The name of the issuer service
 	///   - deferredDoc: A stored document with deferred status
 	///   - credentialOptions: Credential options specifying batch size and credential policy for the deferred document
 	///   - keyOptions: Key options (secure area name and other options) for the document issuing (optional)
-	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise a deferred status document to pass to the next poll
+	/// - Returns: The issued document in case it was approved in the backend and the deferred data are valid, otherwise the updated deferred document
 	@discardableResult public func requestDeferredIssuance(issuerName: String, deferredDoc: WalletStorage.Document, credentialOptions: CredentialOptions, keyOptions: KeyOptions? = nil) async throws -> WalletStorage.Document {
 		let vciService = try await resolveVCIService(issuerName: issuerName)
 		return try await vciService.requestDeferredIssuance(deferredDoc: deferredDoc, credentialOptions: credentialOptions, keyOptions: keyOptions)
@@ -512,7 +527,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	// Get fallback service or create new config
 	func autoRegisterVciConfiguration(_ urlString: String, _ authFlowRedirectionURI: URL?) async throws -> OpenId4VciService {
 		// Todo: validate tot pre-registered isser by a trusted list
-		logger.warning("Issuer for url \(urlString) not registered.")
+		logger.warning("Issuer URL is unregistered", metadata: ["issuer.url": "\(urlString, sensitivity: .sensitive)"])
 		let fallbackService = OpenId4VCIServiceRegistry.shared.getAllServices().first
 		var config: OpenId4VciConfiguration
 		if let fallbackService {
@@ -737,7 +752,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		do {
 			try await transactionLogger.log(transaction: transactionLog)
 		} catch {
-			logger.error("Failed to log deletion transaction: \(error)")
+			logger.error("Failed to log deletion transaction", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 		}
 	}
 

@@ -35,6 +35,9 @@ public struct EudiWalletConfiguration: Sendable {
 	public let uiCulture: String?
 	/// If not-nil, logging to the specified log file name will be configured
 	public let logFileName: String?
+	/// Subsystem for Apple unified logging. Set on the first wallet configuration to enable OSLog.
+	/// Defaults to `nil`. OSLog can be enabled alongside file logging.
+	public let osLogSubsystem: String?
 	/// BLE transfer mode for proximity presentation. Controls the role the device plays during BLE data transfer.
 	/// - `.server` (default): The holder device acts as a GATT peripheral (server), advertising and waiting for the reader to connect.
 	/// - `.client`: The holder device acts as a GATT central (client), scanning and connecting to the reader's peripheral.
@@ -54,6 +57,7 @@ public struct EudiWalletConfiguration: Sendable {
 		deviceAlgorithm: Cose.VerifyAlgorithm = .es256,
 		uiCulture: String? = nil,
 		logFileName: String? = nil,
+		osLogSubsystem: String? = nil,
 		bleTransferMode: BleTransferMode = .server,
 		bleTransportFactory: (any BleTransportFactory)? = nil
 	) {
@@ -64,6 +68,7 @@ public struct EudiWalletConfiguration: Sendable {
 		self.deviceAlgorithm = deviceAlgorithm
 		self.uiCulture = uiCulture
 		self.logFileName = logFileName
+		self.osLogSubsystem = osLogSubsystem
 		self.bleTransferMode = bleTransferMode
 		self.bleTransportFactory = bleTransportFactory
 	}
