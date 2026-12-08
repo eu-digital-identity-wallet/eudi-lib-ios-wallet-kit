@@ -24,6 +24,7 @@ import CryptoKit
 import StatiumSwift
 import SwiftCBOR
 import Logging
+import SensitivityAttribute
 // ios specific imports
 #if canImport(UIKit)
 import UIKit
@@ -43,7 +44,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Trust Mark manager, available when a Trust Mark source is configured.
 	public let trustMarkManager: TrustMarkManager?
 	/// Wallet configuration
-	public var eudiWalletConfig: EudiWalletConfiguration { didSet { try? initializeLogging() } }
+	public var eudiWalletConfig: EudiWalletConfiguration
 	/// Trust configuration describing where trust anchors come from and how trust failures are handled.
 	public var trustConfig: TrustConfiguration {
 		didSet { statusTokenCache = StatusListTokenCache() }
@@ -107,6 +108,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		trustMarkSource: TrustMarkSource? = nil
 	) throws {
 		try Self.validateServiceParams(serviceName: eudiWalletConfig.serviceName)
+		try openID4VciConfigurations?.values.forEach(OpenId4VciService.validateConfiguration)
+		Self.initializeLogging(eudiWalletConfig)
 		self.eudiWalletConfig = eudiWalletConfig
 		self.trustConfig = trustConfig
 		self.trustMarkManager = trustMarkSource.map { TrustMarkManager(source: $0, networking: networking ?? URLSession.shared) }
@@ -131,7 +134,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			SecureAreaRegistry.shared.register(secureArea: SoftwareSecureArea.create(storage: kcSks))
 		}
 		if let openID4VciConfigurations { try registerOpenId4VciServices(openID4VciConfigurations) }
-		try? initializeLogging()
 	}
 
 	/// Helper method to return a file URL from a file name.
@@ -168,33 +170,34 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		try FileManager.default.removeItem(at: logFileURL)
 	}
 
-	private static func shouldBootstrapLoggingSystem() -> Bool {
+	private static func initializeLogging(_ configuration: EudiWalletConfiguration) {
 		loggingBootstrapLock.lock()
 		defer { loggingBootstrapLock.unlock() }
-		guard !didBootstrapLoggingSystem else { return false }
-		didBootstrapLoggingSystem = true
-		return true
-	}
+		guard !didBootstrapLoggingSystem else { return }
 
-	private func initializeLogging() throws {
-		guard Self.shouldBootstrapLoggingSystem() else { return }
-		LoggingSystem.bootstrap { [logFileName = eudiWalletConfig.logFileName] label in
-			var handlers:[LogHandler] = []
-			if _isDebugAssertConfiguration() {
-				handlers.append(StreamLogHandler.standardOutput(label: label))
-			}
+		#if canImport(UIKit)
+		let logFileName = configuration.logFileName
+		#endif
+		let osLogSubsystem = configuration.osLogSubsystem
+		LoggingSystem.bootstrap { label in
+			let fileHandler: FileLogHandler?
 			#if canImport(UIKit)
 				if let logFileName {
 					do {
 						let logFileURL = try Self.getLogFileURL(logFileName)
 						guard let logFileURL else { throw WalletError(description: "Cannot create URL for file name \(logFileName)", code: .fileAccessError) }
-						let fileLogger = try FileLogging(to: logFileURL)
-						handlers.append(FileLogHandler(label: label, fileLogger: fileLogger))
+						fileHandler = try FileLogHandler(label: label, localFile: logFileURL)
 					} catch { fatalError("Logging setup failed: \(error.localizedDescription)") }
-				}
+				} else { fileHandler = nil }
+			#else
+				fileHandler = nil
 			#endif
-			return MultiplexLogHandler(handlers)
+			return WalletLogHandlerFactory.make(
+				label: label, osLogSubsystem: osLogSubsystem,
+				includeStandardOutput: _isDebugAssertConfiguration(), fileHandler: fileHandler
+			)
 		}
+		didBootstrapLoggingSystem = true
 	}
 
 	/// Register OpenID4VCI services for each configuration.
@@ -319,6 +322,18 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		return docMetadata
 	}
 
+	/// Returns the lifetime of the authorization behind a document's refresh token.
+	///
+	/// Documents issued in a batch get new credentials with the refresh token, so the validity of the credential stored at a
+	/// given time says little about the document. The authorization's lifetime does not change on reissuance with refreshed
+	/// tokens, so wallets can show it instead.
+	/// - Parameter documentId: The document identifier.
+	/// - Returns: The lifetime, or `nil` if the document was issued without a refresh token or stored before lifetimes were kept.
+	/// - Throws: If document metadata is not found.
+	public func getAuthorizationLifetime(documentId: WalletStorage.Document.ID) async throws -> AuthorizationLifetime? {
+		try await getDocumentMetadata(documentId: documentId).storedAuthorizationLifetime
+	}
+
 	/// Returns stored credential options for a previously issued document.
 	/// - Parameter documentId: The document identifier.
 	/// - Returns: The credential options persisted in document metadata.
@@ -425,7 +440,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	// Get fallback service or create new config
 	func autoRegisterVciConfiguration(_ urlString: String, _ authFlowRedirectionURI: URL?) async throws -> OpenId4VciService {
 		// Todo: validate tot pre-registered isser by a trusted list
-		logger.warning("Issuer for url \(urlString) not registered.")
+		logger.warning("Issuer URL is unregistered", metadata: ["issuer.url": "\(urlString, sensitivity: .sensitive)"])
 		let fallbackService = OpenId4VCIServiceRegistry.shared.getAllServices().first
 		var config: OpenId4VciConfiguration
 		if let fallbackService {
@@ -649,7 +664,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		do {
 			try await transactionLogger.log(transaction: transactionLog)
 		} catch {
-			logger.error("Failed to log deletion transaction: \(error)")
+			logger.error("Failed to log deletion transaction", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 		}
 	}
 

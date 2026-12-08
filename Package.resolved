@@ -1,5 +1,5 @@
 {
-  "originHash" : "e084db0f3e2b55e841aa52636fa82bdb6eff8f50052093ee8009438e9c882337",
+  "originHash" : "8b786938f984dcf8f4c86f32acedb12c38a52ed53f7efdc9039b552ab5a7d9da",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-model.git",
       "state" : {
-        "revision" : "611c35595033c7191ae255f7f7c71cda8a77c847",
-        "version" : "0.31.0"
+        "revision" : "6e598150071d5b1f13985375f7a3572ca1f4b6c6",
+        "version" : "1.0.0"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-data-transfer.git",
       "state" : {
-        "revision" : "963ff5d056da0ad1b9b371d3aeaedc63a7f4785e",
-        "version" : "0.33.2"
+        "revision" : "4c0add851a3c5ada368c2b106013ceedec4278f9",
+        "version" : "1.0.0"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-iso18013-security",
       "state" : {
-        "revision" : "4bc4c67dde1741158c7ff99e0ce0d57313f1aedd",
-        "version" : "0.33.2"
+        "revision" : "d91e0b7d692c7732a03db40f4b3c451c9fc4212f",
+        "version" : "1.0.0"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift.git",
       "state" : {
-        "revision" : "1f9c70e5402380839c79b44d43c1d6485f40da4c",
-        "version" : "0.56.2"
+        "revision" : "80393edffa752f2fad7bfe3d7caeecabca7cffaa",
+        "version" : "1.0.0"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vp-swift.git",
       "state" : {
-        "revision" : "dc9c3871381a6731933f45a8095476e74421a9e5",
-        "version" : "0.44.3"
+        "revision" : "7c29674f539c2d08c0168b73e23d96810852fc03",
+        "version" : "1.0.0"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-statium-swift.git",
       "state" : {
-        "revision" : "dda3e451a70b8aa268f3c9d1e9947cd6ae187315",
-        "version" : "0.6.3"
+        "revision" : "a8ee88acbd3002e64f18b9dabd1d71fc9635f756",
+        "version" : "1.0.0"
       }
     },
     {
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-storage.git",
       "state" : {
-        "revision" : "0e9699c7d78682f2d48ee9255d44990442e13c91",
-        "version" : "0.27.1"
+        "revision" : "59aee41e7920a6ea7a503449ce005e2f5498f71b",
+        "version" : "1.0.0"
       }
     },
     {
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-sdjwt-swift.git",
       "state" : {
-        "revision" : "8df1af0df1fcc12cf6d9d7b69fc1ec35f7aad7f1",
-        "version" : "0.15.3"
+        "revision" : "af032247bff8fef17a565e869d6276598b1e7485",
+        "version" : "1.0.0"
       }
     },
     {
@@ -168,8 +168,17 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-log.git",
       "state" : {
-        "revision" : "92448c359f00ebe36ae97d3bd9086f13c7692b5a",
-        "version" : "1.13.2"
+        "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
+        "version" : "1.17.2"
+      }
+    },
+    {
+      "identity" : "swift-log-oslog",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log-oslog.git",
+      "state" : {
+        "revision" : "7fc713d7cdc6987cfe78945f8fd1f1f0c44c3889",
+        "version" : "0.1.0"
       }
     },
     {

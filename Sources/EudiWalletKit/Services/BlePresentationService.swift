@@ -15,6 +15,7 @@ limitations under the License.
 */
 
 import Foundation
+import SensitivityAttribute
 import SwiftCBOR
 import MdocDataModel18013
 import MdocSecurity18013
@@ -147,7 +148,7 @@ public final class BlePresentationService: @unchecked Sendable, PresentationServ
 		try await performDeviceEngagement(secureArea: SecureAreaRegistry.shared.get(name: secureAreaName), keyOptions: keyOptions)
 		if bleTranport.supportsL2cap, let psm { deviceEngagement?.updatePsm(psm) }
 		qrCodePayload = deviceEngagement!.getQrCodePayload()
-		logger.info("Created qrCode payload: \(qrCodePayload!)")
+		logger.info("Created QR code payload", metadata: ["qr.payload": "\(qrCodePayload ?? "", sensitivity: .sensitive)"])
 		status = .qrEngagementReady
 		return status == .qrEngagementReady ? (qrCodePayload ?? "") : ""
 	}
@@ -246,9 +247,14 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 		}
 		switch authorization {
 		case .granted(let warnings):
-			wrpVerifierWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			let typedWarnings = await wrpRegistrationValidator.wrpVpWarnings
+			wrpVerifierWarnings = typedWarnings
 			wrpVerifierPolicy = await wrpRegistrationValidator.wrpVpRegistrationPolicy
-			if !warnings.isEmpty { logger.warning("WRP registration policy warnings: \(warnings.mapValues { $0.map(\.violation) })") }
+			if !warnings.isEmpty {
+				logger.warning("WRP registration policy warnings", metadata: wrpWarningMetadata(
+					typedWarnings, code: { $0.reason.logCode }, details: String(describing: warnings.mapValues { $0.map(\.violation) })
+				))
+			}
 		case .notGranted(let error):
 			throw WalletError(description: "WRP registration certificate validation failed: \(error.violation)", code: .invalidWrprc)
 		}
@@ -356,7 +362,7 @@ func handleStatusChange(_ newValue: TransferStatus) async {
 				errorToSend = error
 			}
 			if let errorToSend {
-				logger.error("Error sending data: \(errorToSend)")
+				logger.error("Error sending data", metadata: ["error": "\(String(describing: errorToSend), sensitivity: .sensitive)"])
 			}
 		}
 	}
@@ -445,7 +451,7 @@ extension BlePresentationService: MdocOfflineDelegate {
 	/// Transfer finished with error
 	/// - Parameter error: The error description
 	public func didFinishedWithError(_ error: Error) {
-		logger.info("Ble finished with error: \(error)")
+		logger.info("BLE finished with error", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 		continuationRequest?.resume(throwing: error); continuationRequest = nil
 		continuationDisconnect?.resume(throwing: error); continuationDisconnect = nil
 	}
@@ -472,7 +478,7 @@ public func didPoweredOn(isPeripheralManager: Bool) {
 	///  - isPeripheral: True if the device connected is a peripheral
 	/// - deviceName: The name of the connected device if available
 	public func didConnected(isPeripheral: Bool, deviceName: String?) {
-		logger.info("Ble device connected, isPeripheral: \(isPeripheral), deviceName: \(deviceName ?? "unknown")")
+		logger.info("BLE device connected, isPeripheral: \(isPeripheral)", metadata: ["device.name": "\(deviceName ?? "unknown", sensitivity: .sensitive)"])
 		if isPeripheral { bleServer = nil }
 		else if bleTransferMode == .both { bleTranport = bleServer! }
 	}

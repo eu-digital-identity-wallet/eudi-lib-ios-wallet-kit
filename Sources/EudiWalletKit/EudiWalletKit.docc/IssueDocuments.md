@@ -247,29 +247,12 @@ By default the library presents the authorization flow in an `ASWebAuthenticatio
 Keep the issuance task in the object that coordinates credential offers. When a new QR code or deep link replaces the current offer, call `cancelCurrentIssuance()` before resolving and displaying the new offer. Call `issueAcceptedOffer` after the user approves that offer, passing the selected documents and any transaction code.
 
 ```swift
-import EudiWalletKit
-
-@MainActor
 final class OfferIssuanceCoordinator {
     private let wallet: EudiWallet
     private var issuanceTask: Task<Void, Never>?
 
-    init(wallet: EudiWallet) {
-        self.wallet = wallet
-    }
-
-    func cancelCurrentIssuance() {
+    func issueAcceptedOffer(offerURI: String, docTypes: [OfferedDocModel], txCode: String? = nil, onCompletion: @escaping (Result<IssuerResponse, Error>) -> Void) {
         issuanceTask?.cancel()
-        issuanceTask = nil
-    }
-
-    func issueAcceptedOffer(
-        offerURI: String,
-        docTypes: [OfferedDocModel],
-        txCode: String? = nil,
-        onCompletion: @escaping (Result<IssuerResponse, Error>) -> Void
-    ) {
-        cancelCurrentIssuance()
         issuanceTask = Task { [weak self, wallet] in
             let result: Result<IssuerResponse, Error>
             do {
@@ -283,7 +266,6 @@ final class OfferIssuanceCoordinator {
             } catch {
                 result = .failure(error)
             }
-
             guard !Task.isCancelled, let self else { return }
             self.issuanceTask = nil
             if case .failure(let error) = result, error is CancellationError { return }
@@ -364,4 +346,14 @@ let reissued = try await wallet.reissueDocument(
     documentId: existingDocument.id,
     backgroundOnly: true,
 )
+```
+
+#### Authorization lifetime
+
+A reissuance that refreshes the stored tokens gets new credentials under the same authorization. Use `getAuthorizationLifetime(documentId:)` to read when that authorization was obtained and, if the issuer sent `authorization_expires_in` in the token response, when it ends. The lifetime is kept when the document is reissued, or its deferred credential is fetched, with refreshed tokens, and is replaced only when the issuer authorizes again. It is `nil` for documents issued without a refresh token and for documents stored before the lifetime was kept.
+
+```swift
+if let lifetime = try await wallet.getAuthorizationLifetime(documentId: document.id) {
+    print("Authorized on \(lifetime.issuedAt), until \(lifetime.expiresAt.map(String.init(describing:)) ?? "unknown")")
+}
 ```

@@ -146,6 +146,31 @@ extension MetadataCacheTests.VciServiceUtilityCoverageTests {
         }
     }
 
+    @Test("Records whether an offer was authorized with the stored authorization or needs a new one")
+    func recordsUseOfStoredAuthorization() async throws {
+        let (service, metadata) = try loadService()
+        let offerUri = "coverage-stored-authorization-\(UUID().uuidString)"
+        let resolved = try await service.resolveOfferDocTypes(offerUri: offerUri, offer: try credentialOffer(metadata: metadata))
+        let stored = AuthorizedRequest(
+            accessToken: try IssuanceAccessToken(accessToken: "access", tokenType: .bearer, expiresIn: 3600),
+            refreshToken: try IssuanceRefreshToken(refreshToken: "refresh"),
+            credentialIdentifiers: nil,
+            timeStamp: Date().timeIntervalSinceReferenceDate,
+            dPopNonce: nil,
+            grantType: nil
+        )
+
+        _ = try await service.authorizeOffer(offerUri: offerUri, docTypeModels: resolved.docModels, txCodeValue: nil,
+            authorized: stored, forceRefreshToken: false, additionalAuthorizationParameters: [:])
+        #expect(await service.usedStoredAuthorization)
+
+        await #expect(throws: WalletError.self) {
+            _ = try await service.authorizeOffer(offerUri: offerUri, docTypeModels: resolved.docModels, txCodeValue: nil,
+                authorized: nil, forceRefreshToken: false, backgroundOnly: true, additionalAuthorizationParameters: [:])
+        }
+        #expect(await service.usedStoredAuthorization == false)
+    }
+
     @Test("Rejects uncached authorization requests and invalid transaction-id counts")
     func rejectsInvalidIssuanceState() async throws {
         let (service, _) = try loadService()

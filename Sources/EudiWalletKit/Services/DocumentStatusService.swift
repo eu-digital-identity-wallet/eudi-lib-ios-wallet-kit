@@ -22,6 +22,7 @@ import StatiumSwift
 import SwiftCBOR
 import JSONWebSignature
 import Logging
+import SensitivityAttribute
 import struct MdocDataModel18013.StatusList
 
 public actor DocumentStatusService {
@@ -129,7 +130,7 @@ actor StatusListTokenSignatureVerifier: VerifyStatusListTokenSignature {
 		guard isValid else {
 			let message = "\(format) status token trust error: \(reason ?? "")"
 			switch trustConfig.statusTrustPolicy {
-			case .warning: Self.logger.warning("\(message)"); return
+			case .warning: Self.logger.warning("\(format) status token trust error", metadata: ["reason": "\(reason ?? "", sensitivity: .sensitive)"]); return
 			case .enforce: throw WalletError(description: message, code: .trustError)
 			}
 		}

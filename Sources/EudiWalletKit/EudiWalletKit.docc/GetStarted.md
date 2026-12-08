@@ -32,6 +32,16 @@ wallet.transactionLogger = MyFileTransactionLogger(wallet: wallet)
 wallet.loadAllDocuments()
 ```
 
+### Diagnostic logging
+
+Set ``EudiWalletConfiguration/osLogSubsystem`` on the first wallet configuration to send diagnostics to Apple unified logging. Use your app's bundle identifier as the subsystem and filter for it in Console. WalletKit messages are visible by default. Values such as identifiers, URLs, and error details are private metadata. On iOS, you can also set `logFileName` to keep writing diagnostics to a file.
+
+```swift
+let config = EudiWalletConfiguration(logFileName: "wallet.log", osLogSubsystem: "com.example.wallet")
+```
+
+To see private fields in new logs, set `OSLogPreferences → com.example.wallet → OpenId4VCI → Enable-Private-Data` to `true` in the host app’s Debug `Info.plist`. Use your configured subsystem and the category you want to inspect. Relaunch the app and filter by subsystem in Console. [Record private log data](https://developer.apple.com/forums/thread/705810) · [View logs in Console](https://developer.apple.com/documentation/os/viewing-log-messages)
+
 ### Device signature algorithm
 
 Set ``EudiWalletConfiguration/deviceAlgorithm`` to select the COSE algorithm for mdoc device signatures in BLE and OpenID4VP presentations. It defaults to `.es256`; use `.esp256` for fully specified P-256 signatures. Device MAC authentication ignores this setting.
