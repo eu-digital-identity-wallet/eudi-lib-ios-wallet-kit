@@ -8,5 +8,6 @@ struct MetadataCacheTests {
     @Suite struct AuthorizationServerMetadataCacheTests {}
     @Suite("Issuer of a deferred credential request") struct DeferredIssuerMetadataTests {}
     @Suite struct MetadataCacheConcurrencyTests {}
+    @Suite("Reissuance of a stored document") struct ReissueDocumentTests {}
     @Suite("OpenID4VCI service utility coverage") struct VciServiceUtilityCoverageTests {}
 }
