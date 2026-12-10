@@ -1,3 +1,12 @@
+## v1.3.0
+
+- Fetch status lists for document status and WRPRC checks with the settings of the wallet's `URLSession` networking client, such as its request timeout. The URL cache and credential storage stay off. Add the `statusNetworking` parameter to `EudiWallet`, `DocumentStatusService`, `WrpVciRegistrationValidator` and `WrpVpRegistrationValidator` to set the networking explicitly, for example `NetworkingService(configuration:)`.
+- Update StatiumSwift to v1.0.1
+
+## v1.2.0
+
+- Update EudiEtsi1196x2 to v0.5.1-alpha.1
+
 ## v1.1.0
 
 - Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`. When enabled, issuance fails with `.issuanceRequestFailed` if an issued mdoc or SD-JWT VC is missing a mandatory claim declared in the issuer metadata. Validation supports nested paths, including integer map keys in mdocs. The option defaults to `false`.

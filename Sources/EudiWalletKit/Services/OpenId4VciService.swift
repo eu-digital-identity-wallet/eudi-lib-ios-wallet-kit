@@ -41,6 +41,7 @@ import class eudi_lib_sdjwt_swift.SignatureVerifier
 import protocol eudi_lib_sdjwt_swift.KeyExpressible
 import struct eudi_lib_sdjwt_swift.SignedSDJWT
 import JSONWebAlgorithms
+import protocol StatiumSwift.NetworkingServiceType
 
 public actor OpenId4VciService {
 	let uiCulture: String?
@@ -61,6 +62,8 @@ public actor OpenId4VciService {
 	private var issuanceLogs = [String: TransactionEntry]()
 	/// Trust configuration used to validate issuer (document-signer) certificate chains of issued documents.
 	var trustConfig: TrustConfiguration
+	/// Networking for the WRPRC status list request. Nil uses Statium's `NetworkingService()`.
+	let statusNetworking: (any NetworkingServiceType)?
 	/// Warnings produced by the WRP registration certificate policy during the last `getIssuer(offer:)` call.
 	/// Keyed by credential configuration identifier; the empty key holds request-wide warnings.
 	/// `nil` when registration certificate validation is not enabled.
@@ -75,7 +78,7 @@ public actor OpenId4VciService {
 		guard config.credentialIssuerURL != nil else { throw WalletError(description: "credentialIssuerURL must be set in OpenId4VciConfiguration", code: .internalError) }
 	}
 
-	init(uiCulture: String?, config: OpenId4VciConfiguration, networking: Networking, storage: StorageManager, storageService: any DataStorageService, trustConfig: TrustConfiguration, transactionLogger: (any TransactionLogger)? = nil, localAuthenticationContext: ThreadSafeAuthContext) throws {
+	init(uiCulture: String?, config: OpenId4VciConfiguration, networking: Networking, storage: StorageManager, storageService: any DataStorageService, trustConfig: TrustConfiguration, statusNetworking: (any NetworkingServiceType)? = nil, transactionLogger: (any TransactionLogger)? = nil, localAuthenticationContext: ThreadSafeAuthContext) throws {
 		try Self.validateConfiguration(config)
 		logger = Logger(label: "OpenId4VCI")
 		self.uiCulture = uiCulture
@@ -85,6 +88,7 @@ public actor OpenId4VciService {
 		self.storageService = storageService
 		self.config = config
 		self.trustConfig = trustConfig
+		self.statusNetworking = statusNetworking
 		self.transactionLogger = transactionLogger
 	}
 
@@ -456,7 +460,7 @@ public actor OpenId4VciService {
 	/// decoded registration policy can be read after enforcement.
 	func makeRegistrationCertificatePolicy() -> (policy: RegistrationCertificatePolicy, validator: WrpVciRegistrationValidator)? {
 		guard config.validateRegistrationCertificate else { return nil }
-		let validator = WrpVciRegistrationValidator(trustConfig: trustConfig)
+		let validator = WrpVciRegistrationValidator(trustConfig: trustConfig, statusNetworking: statusNetworking)
 		let policy = RegistrationCertificatePolicy { wrpac, wrprc, offeredConfigurations in
 			await validator.validateCertificate(wrpac: wrpac, wrprc: wrprc, offeredConfigurations: offeredConfigurations)
 		}
@@ -610,6 +614,13 @@ public actor OpenId4VciService {
 	@discardableResult func reissueDocument(documentId: WalletStorage.Document.ID, docMetadata: DocMetadata, authorized: AuthorizedRequest? = nil, credentialOptions: CredentialOptions? = nil, keyOptions: KeyOptions? = nil, promptMessage: String? = nil, backgroundOnly: Bool = false, additionalAuthorizationParameters: [String: String]? = nil) async throws -> [WalletStorage.Document] {
 		let (credentialConfigurations, offer) = try await buildCredentialOffer(for: [.identifier(docMetadata.configurationIdentifier)])
 		let credentialConfiguration = credentialConfigurations.first!
+		// Keep the document when the issuer changed the format or type of its credential config
+		if let document = storage.getDocumentModel(id: documentId) {
+			let configurationType = credentialConfiguration.format == .cbor ? credentialConfiguration.docType : credentialConfiguration.vct
+			guard credentialConfiguration.format == document.docDataFormat, configurationType == document.docType else {
+				throw WalletError(description: "Reissuance not possible: credential configuration \(docMetadata.configurationIdentifier) is \(configurationType ?? "") (\(credentialConfiguration.format)), document \(documentId) is \(document.docType) (\(document.docDataFormat))", code: .unsupportedCredentialConfiguration)
+			}
+		}
 		let offerUri = UUID().uuidString
 		Self.cacheCredentialOffer(offer, for: offerUri)
 		let docTypes = [makeOfferedDocModel(from: credentialConfiguration, credentialOptions: credentialOptions, keyOptions: keyOptions)]
@@ -757,7 +768,7 @@ public actor OpenId4VciService {
 				guard let docTypeIdentifier = docTypeModel.docTypeIdentifier else {
 					throw WalletError(description: "Invalid offered document: \(docTypeModel.credentialConfigurationIdentifier)", code: .invalidQueryResolution)
 				}
-				let svc = try OpenId4VciService(uiCulture: uiCulture,  config: config, networking: networking, storage: storage, storageService: storageService, trustConfig: trustConfig, localAuthenticationContext: localAuthenticationContext)
+				let svc = try OpenId4VciService(uiCulture: uiCulture,  config: config, networking: networking, storage: storage, storageService: storageService, trustConfig: trustConfig, statusNetworking: statusNetworking, localAuthenticationContext: localAuthenticationContext)
 				if let documentId { logger.info("Resolved offer to update a document", metadata: ["document.id": "\(String(describing: documentId), sensitivity: .sensitive)"]) }
 				let id = UUID().uuidString
 				let transactionId = issuanceTransactionIds?[i] ?? id

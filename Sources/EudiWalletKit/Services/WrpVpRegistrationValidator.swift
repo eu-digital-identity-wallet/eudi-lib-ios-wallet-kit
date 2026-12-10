@@ -48,11 +48,12 @@ public actor WrpVpRegistrationValidator {
 	public var wrpVpWarnings = [String:[PresentationPolicyViolation]]()
 
 	#if openid4vp
-	public init(date: Date = .now, trustConfig: TrustConfiguration, dcqlQueryable: DefaultDcqlQueryable? = nil) {
+	/// - Parameter statusNetworking: Networking for the WRPRC status list request. Defaults to Statium's `NetworkingService()`.
+	public init(date: Date = .now, trustConfig: TrustConfiguration, dcqlQueryable: DefaultDcqlQueryable? = nil, statusNetworking: (any NetworkingServiceType)? = nil) {
 		self.trustConfig = trustConfig
 		self.date = date
 		self.dcqlQueryable = dcqlQueryable
-		self.statusCheck = checkWrprcStatus
+		self.statusCheck = makeWrprcStatusCheck(networkingService: statusNetworking)
 	}
 
 	init(trustConfig: TrustConfiguration, dcqlQueryable: DefaultDcqlQueryable, statusCheck: @escaping WrprcStatusCheck) {
@@ -65,10 +66,10 @@ public actor WrpVpRegistrationValidator {
 	public func set(dcqlQueryable: DefaultDcqlQueryable?) { self.dcqlQueryable = dcqlQueryable }
 
 	#else
-	public init(date: Date = .now, trustConfig: TrustConfiguration) {
+	public init(date: Date = .now, trustConfig: TrustConfiguration, statusNetworking: (any NetworkingServiceType)? = nil) {
 		self.trustConfig = trustConfig
 		self.date = date
-		self.statusCheck = checkWrprcStatus
+		self.statusCheck = makeWrprcStatusCheck(networkingService: statusNetworking)
 	}
 	#endif
 

@@ -17,6 +17,7 @@
 import Foundation
 import MdocSecurity18013
 import X509
+import protocol StatiumSwift.NetworkingServiceType
 import OpenID4VCI
 import Logging
 import SensitivityAttribute
@@ -35,10 +36,11 @@ public actor WrpVciRegistrationValidator {
 	/// Typed violations collected during validation, keyed by credential configuration identifier; the empty key holds request-wide violations.
 	public var wrpVciWarnings = [String: [RegistrationPolicyViolation]]()
 
-	public init(date: Date = .now, trustConfig: TrustConfiguration) {
+	/// - Parameter statusNetworking: Networking for the WRPRC status list request. Defaults to Statium's `NetworkingService()`.
+	public init(date: Date = .now, trustConfig: TrustConfiguration, statusNetworking: (any NetworkingServiceType)? = nil) {
 		self.trustConfig = trustConfig
 		self.date = date
-		self.statusCheck = checkWrprcStatus
+		self.statusCheck = makeWrprcStatusCheck(networkingService: statusNetworking)
 	}
 
 	init(trustConfig: TrustConfiguration, statusCheck: @escaping WrprcStatusCheck) {

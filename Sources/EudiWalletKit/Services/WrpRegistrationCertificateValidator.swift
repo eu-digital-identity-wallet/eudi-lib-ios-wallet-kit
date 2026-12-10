@@ -18,13 +18,17 @@ import MdocSecurity18013
 import X509
 import struct MdocDataModel18013.StatusList
 import enum StatiumSwift.CredentialStatus
+import protocol StatiumSwift.NetworkingServiceType
 import Logging
 import SensitivityAttribute
 
 typealias WrprcStatusCheck = @Sendable (StatusList, TrustConfiguration) async throws -> CredentialStatus
 
-func checkWrprcStatus(_ statusList: StatusList, _ trustConfig: TrustConfiguration) async throws -> CredentialStatus {
-	try await DocumentStatusService(statusList: statusList, trustConfig: trustConfig, owner: .registrationCertificate).getStatus()
+/// Fetches the WRPRC status list with the supplied networking service or Statium's default.
+func makeWrprcStatusCheck(networkingService: (any NetworkingServiceType)? = nil) -> WrprcStatusCheck {
+	{ statusList, trustConfig in
+		try await DocumentStatusService(statusList: statusList, trustConfig: trustConfig, owner: .registrationCertificate, networkingService: networkingService).getStatus()
+	}
 }
 
 /// Token decoding and validation for both issuance and presentation.
@@ -56,7 +60,7 @@ enum WrpRegistrationCertificateValidator {
 	/// Parses the token, checks its type header, decodes the registration policy, and validates
 	/// expiration, access-certificate binding, status and trust chain.
 	/// - Returns: The decoded registration policy, together with typed violations for all issues found.
-	static func validateWrprcCore(_ trustConfig: TrustConfiguration, wrpac: Certificate?, wrprcData: Data, statusCheck: WrprcStatusCheck = checkWrprcStatus) async throws -> (WrpRegistrationPolicy, [RegistrationPolicyViolation]) {
+	static func validateWrprcCore(_ trustConfig: TrustConfiguration, wrpac: Certificate?, wrprcData: Data, statusCheck: WrprcStatusCheck = makeWrprcStatusCheck()) async throws -> (WrpRegistrationPolicy, [RegistrationPolicyViolation]) {
 		var warnings = [RegistrationPolicyViolation]()
 		let wrprcToken = try x5cVerifyJwtOrCwt.parse(attestData: wrprcData, format: nil)
 		let wrprcPayload: Data

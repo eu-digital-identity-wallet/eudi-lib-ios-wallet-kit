@@ -36,6 +36,7 @@ import OpenID4VP
 import enum OpenID4VP.ClaimPathElement
 import struct OpenID4VP.ClaimPath
 #endif
+import class StatiumSwift.NetworkingService
 
 struct EudiWalletKitTests {
 
@@ -55,6 +56,24 @@ struct EudiWalletKitTests {
         let secondWallet = try EudiWallet(eudiWalletConfig: secondConfig, trustConfig: trustConfig2)
 
         #expect(firstWallet.eudiWalletConfig.serviceName != secondWallet.eudiWalletConfig.serviceName)
+    }
+
+    @Test("Status list networking follows the injected URLSession configuration unless set explicitly")
+    func statusNetworkingConfiguration() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 7
+        let derived = EudiWallet.makeStatusNetworking(nil, networking: URLSession(configuration: configuration))
+        #expect(derived.session.configuration.timeoutIntervalForRequest == 7)
+        let shared = EudiWallet.makeStatusNetworking(nil, networking: URLSession.shared)
+        #expect(shared.session.configuration.urlCache == nil)
+        #expect(shared.session.configuration.urlCredentialStorage == nil)
+        #expect(URLSession.shared.configuration.urlCache != nil)
+        let explicitConfiguration = URLSessionConfiguration.ephemeral
+        explicitConfiguration.timeoutIntervalForRequest = 3
+        let explicit = EudiWallet.makeStatusNetworking(NetworkingService(configuration: explicitConfiguration), networking: URLSession(configuration: configuration))
+        #expect(explicit.session.configuration.timeoutIntervalForRequest == 3)
+        let fallback = EudiWallet.makeStatusNetworking(nil, networking: nil)
+        #expect(fallback.session.configuration.timeoutIntervalForRequest == URLSessionConfiguration.ephemeral.timeoutIntervalForRequest)
     }
 
 	#if openid4vp
