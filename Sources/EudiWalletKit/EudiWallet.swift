@@ -62,6 +62,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	let networkingVci: OpenID4VCINetworking
 	/// Can be used to set a custom networking client for network requests during OpenID4VP operations.
 	let networkingVp: OpenID4VPNetworking
+	/// Networking service for status list requests of document status and WRPRC checks.
+	let statusNetworking: any NetworkingServiceType
 	/// Optional model factory type to create custom stronly-typed models
 	public private(set) var modelFactory: (any DocClaimsDecodableFactory)?
 	/// Ble transfer mode
@@ -81,6 +83,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///   - openID4VpConfig: OpenID4VP configuration. Optional.
 	///   - openID4VciConfigurations: A dictionary of OpenId4VciConfiguration objects keyed by an arbitrary issuer name. Optional.
 	///   - networking: The networking Client to use for network requests. Optional.
+	///   - statusNetworking: The networking service for status list requests. Optional. Defaults to the settings of `networking` when it is a `URLSession`.
 	///   - secureAreas: An array of secure areas. Optional.
 	///   - transactionLogger: Transaction logger for logging wallet operations. Optional.
 	///   - modelFactory: The factory for creating Mdoc models. Optional.
@@ -101,6 +104,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		openID4VpConfig: OpenId4VpConfiguration? = nil,
 		openID4VciConfigurations: [String: OpenId4VciConfiguration]? = nil,
 		networking: (any NetworkingProtocol)? = nil,
+		statusNetworking: (any NetworkingServiceType)? = nil,
 		secureAreas: [any SecureArea]? = nil,
 		transactionLogger: (any TransactionLogger)? = nil,
 		modelFactory: (any DocClaimsDecodableFactory)? = nil,
@@ -118,7 +122,9 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		self.openID4VciConfigurations = openID4VciConfigurations
 		self.networkingVci = OpenID4VCINetworking(networking: networking ?? URLSession.shared)
 		self.networkingVp = OpenID4VPNetworking(networking: networking ?? URLSession.shared)
-		self.wrpRegistrationValidator = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: nil)
+		let statusNetworking = Self.makeStatusNetworking(statusNetworking, networking: networking)
+		self.statusNetworking = statusNetworking
+		self.wrpRegistrationValidator = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: nil, statusNetworking: statusNetworking)
 		let storageServiceObj = storageService ?? KeyChainStorageService(serviceName: self.eudiWalletConfig.serviceName, accessGroup: self.eudiWalletConfig.accessGroup)
 		self.modelFactory = modelFactory
 		self.zkSystemRepository = zkSystemRepository
@@ -168,6 +174,17 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let logFileURL = try Self.getLogFileURL(fileName)
 		guard let logFileURL else { throw WalletError(description: "Cannot create URL for file name \(fileName)", code: .fileAccessError) }
 		try FileManager.default.removeItem(at: logFileURL)
+	}
+
+	/// Networking for status list requests: `statusNetworking` when given, else the settings of a `URLSession` `networking`, such as its timeouts.
+	/// The copied configuration drops the URL cache and credential storage, so status lists are not stored as with Statium's default ephemeral session.
+	static func makeStatusNetworking(_ statusNetworking: (any NetworkingServiceType)?, networking: (any NetworkingProtocol)?) -> any NetworkingServiceType {
+		if let statusNetworking { return statusNetworking }
+		guard let session = networking as? URLSession, let configuration = session.configuration.copy() as? URLSessionConfiguration else { return NetworkingService() }
+		configuration.httpAdditionalHeaders = nil
+		configuration.urlCache = nil
+		configuration.urlCredentialStorage = nil
+		return NetworkingService(configuration: configuration)
 	}
 
 	private static func initializeLogging(_ configuration: EudiWalletConfiguration) {
@@ -225,7 +242,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Register an OpenId4VCI service with a given name and configuration.
 	@discardableResult func registerOpenId4VciService(name: String, config: OpenId4VciConfiguration) throws -> OpenId4VciService {
 		let uiCulture = eudiWalletConfig.uiCulture
-		let vciService = try OpenId4VciService(uiCulture: uiCulture, config: config, networking: self.networkingVci, storage: storage, storageService: storage.storageService, trustConfig: trustConfig, transactionLogger: transactionLogger, localAuthenticationContext: localAuthenticationContext)
+		let vciService = try OpenId4VciService(uiCulture: uiCulture, config: config, networking: self.networkingVci, storage: storage, storageService: storage.storageService, trustConfig: trustConfig, statusNetworking: statusNetworking, transactionLogger: transactionLogger, localAuthenticationContext: localAuthenticationContext)
 		OpenId4VCIServiceRegistry.shared.register(name: name, service: vciService)
 		return vciService
 	}
@@ -813,7 +830,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	/// Get document status. Pass the owning mdoc docType or SD-JWT vct to select its status trust context.
 	/// With ETSI trust, a missing or unmapped type fails under the default `.enforce` status policy.
 	public func getDocumentStatus(for statusList: StatusList, docType: String? = nil) async throws -> CredentialStatus {
-		let actor = DocumentStatusService(statusList: statusList, trustConfig: trustConfig, cache: statusTokenCache, owner: docType.map { .credential(docType: $0) })
+		let actor = DocumentStatusService(statusList: statusList, trustConfig: trustConfig, cache: statusTokenCache, owner: docType.map { .credential(docType: $0) }, networkingService: statusNetworking)
 		let status = try await actor.getStatus()
 		return status
 	}
