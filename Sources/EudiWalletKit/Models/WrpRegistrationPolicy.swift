@@ -102,6 +102,14 @@ public struct WrpRegistrationPolicy: Decodable, Sendable {
 	}
 }
 
+private extension KeyedDecodingContainer {
+	// The synthesized `Decodable` code calls `decode` for a property that has a wrapper.
+	// This overload makes an absent key decode as `nil`.
+	func decode<T>(_ type: OneOrManyCoded<T>.Type, forKey key: Key) throws -> OneOrManyCoded<T> {
+		try decodeIfPresent(type, forKey: key) ?? nil
+	}
+}
+
 public struct PolicyIntermediary: Decodable, Sendable {
 	public let identifier: String?
 	// The intermediary common name is carried in the `sname` claim, not `name`.
