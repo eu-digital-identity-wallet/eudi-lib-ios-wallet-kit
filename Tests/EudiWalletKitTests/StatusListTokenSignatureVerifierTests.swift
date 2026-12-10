@@ -299,6 +299,59 @@ struct StatusListTokenSignatureVerifierTests {
         #expect(warnings["cred0-0"]?.map(\.reason) == [.overAskedClaims(docType: docType, claims: nil)])
         #expect(warnings["cred0-1"] == warnings["cred0-0"])
     }
+
+    @Test("BLE registration scope accepts permitted claims and reports only extra claim paths", arguments: [false, true])
+    func proximityRegistrationPermittedClaims(requestsExtraClaim: Bool) async throws {
+        let signer = try fixture()
+        let trust = configuration(.warning, anchors: [signer.certificate], wrprcPolicy: .warning)
+        let validator = WrpVpRegistrationValidator(trustConfig: trust)
+        let fixtureData = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
+        let encoded = String(decoding: fixtureData, as: UTF8.self).filter { !$0.isWhitespace }
+        let document = try IssuerSigned(data: Array(try #require(Data(base64urlEncoded: encoded))))
+        let docType = document.issuerAuth.mso.docType
+        let namespace = "org.iso.18013.5.1"
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "sub": "registered-party",
+            "srv_description": [],
+            "credentials": [[
+                "format": "mso_mdoc",
+                "meta": ["doctype_value": docType],
+                "claim": [["path": [namespace, "family_name"]]]
+            ]]
+        ])
+        let registration = try signedToken(key: signer.key, certificate: signer.certificate, payload: payload, type: WRPRC_JWT_TYPE)
+        let elements = requestsExtraClaim ? ["family_name", "given_name"] : ["family_name"]
+        var namespaceItems: CBOR = [:]
+        for element in elements {
+            namespaceItems[.utf8String(element)] = false
+        }
+        let items: CBOR = [
+            "docType": .utf8String(docType),
+            "nameSpaces": [CBOR.utf8String(namespace): namespaceItems],
+            "requestInfo": ["euWrprc": .byteString(Array(registration))]
+        ]
+        let docRequest: CBOR = ["itemsRequest": .tagged(.encodedCBORDataItem, .byteString(items.encode()))]
+        let request = try DeviceRequest(cbor: ["version": "1.0", "docRequests": .array([docRequest])])
+        let requested: RequestItems = [docType: [namespace: elements.map { RequestItem(elementIdentifier: $0) }]]
+
+        let validated = try await validator.validateDeviceRequestCertificate(
+            wrpac: nil, deviceRequest: request, itemsRequested: requested, documents: [document])
+
+        #expect(validated)
+        let permittedPath = ClaimPath([.claim(name: namespace), .claim(name: "family_name")])
+        let decodedPolicy = try #require(await validator.wrpVpRegistrationPolicy)
+        #expect(decodedPolicy.credentials?.first?.claims?.map(\.path) == [permittedPath])
+        let warnings = await validator.wrpVpWarnings
+        #expect(warnings[""]?.contains { $0.reason == .statusMissing } == true)
+        #expect(warnings[""]?.contains { $0.reason == .other } == false)
+        let scopeWarnings = warnings.filter { !$0.key.isEmpty }.mapValues { $0.map(\.reason) }
+        if requestsExtraClaim {
+            let extraPath = ClaimPath([.claim(name: namespace), .claim(name: "given_name")])
+            #expect(scopeWarnings == ["cred0-0": [.overAskedClaims(docType: docType, claims: [extraPath])]])
+        } else {
+            #expect(scopeWarnings.isEmpty)
+        }
+    }
     #endif
 
     private struct StubNetworking: NetworkingServiceType {
