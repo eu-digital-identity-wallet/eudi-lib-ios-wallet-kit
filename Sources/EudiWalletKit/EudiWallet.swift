@@ -83,7 +83,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///   - openID4VpConfig: OpenID4VP configuration. Optional.
 	///   - openID4VciConfigurations: A dictionary of OpenId4VciConfiguration objects keyed by an arbitrary issuer name. Optional.
 	///   - networking: The networking Client to use for network requests. Optional.
-	///   - statusNetworking: The networking service for status list requests. Optional. Defaults to Statium's `NetworkingService()`.
+	///   - statusNetworking: The networking service for status list requests. Optional. Defaults to the settings of `networking` when it is a `URLSession`.
 	///   - secureAreas: An array of secure areas. Optional.
 	///   - transactionLogger: Transaction logger for logging wallet operations. Optional.
 	///   - modelFactory: The factory for creating Mdoc models. Optional.
@@ -122,7 +122,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		self.openID4VciConfigurations = openID4VciConfigurations
 		self.networkingVci = OpenID4VCINetworking(networking: networking ?? URLSession.shared)
 		self.networkingVp = OpenID4VPNetworking(networking: networking ?? URLSession.shared)
-		let statusNetworking = statusNetworking ?? NetworkingService()
+		let statusNetworking = Self.makeStatusNetworking(statusNetworking, networking: networking)
 		self.statusNetworking = statusNetworking
 		self.wrpRegistrationValidator = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: nil, statusNetworking: statusNetworking)
 		let storageServiceObj = storageService ?? KeyChainStorageService(serviceName: self.eudiWalletConfig.serviceName, accessGroup: self.eudiWalletConfig.accessGroup)
@@ -174,6 +174,16 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let logFileURL = try Self.getLogFileURL(fileName)
 		guard let logFileURL else { throw WalletError(description: "Cannot create URL for file name \(fileName)", code: .fileAccessError) }
 		try FileManager.default.removeItem(at: logFileURL)
+	}
+
+	/// Networking for status list requests: `statusNetworking` when given, else the settings of a `URLSession` `networking`, such as its timeouts.
+	/// The copied configuration drops the URL cache and credential storage, so status lists are not stored as with Statium's default ephemeral session.
+	static func makeStatusNetworking(_ statusNetworking: (any NetworkingServiceType)?, networking: (any NetworkingProtocol)?) -> any NetworkingServiceType {
+		if let statusNetworking { return statusNetworking }
+		guard let session = networking as? URLSession, let configuration = session.configuration.copy() as? URLSessionConfiguration else { return NetworkingService() }
+		configuration.urlCache = nil
+		configuration.urlCredentialStorage = nil
+		return NetworkingService(configuration: configuration)
 	}
 
 	private static func initializeLogging(_ configuration: EudiWalletConfiguration) {
