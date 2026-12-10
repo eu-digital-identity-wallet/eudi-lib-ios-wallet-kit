@@ -1,3 +1,7 @@
+## v1.2.0
+
+- Update EudiEtsi1196x2 to v0.5.1-alpha.1
+
 ## v1.1.0
 
 - Add `OpenId4VciConfiguration.rejectMissingMandatoryClaims`. When enabled, issuance fails with `.issuanceRequestFailed` if an issued mdoc or SD-JWT VC is missing a mandatory claim declared in the issuer metadata. Validation supports nested paths, including integer map keys in mdocs. The option defaults to `false`.
