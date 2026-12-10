@@ -181,6 +181,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	static func makeStatusNetworking(_ statusNetworking: (any NetworkingServiceType)?, networking: (any NetworkingProtocol)?) -> any NetworkingServiceType {
 		if let statusNetworking { return statusNetworking }
 		guard let session = networking as? URLSession, let configuration = session.configuration.copy() as? URLSessionConfiguration else { return NetworkingService() }
+		configuration.httpAdditionalHeaders = nil
 		configuration.urlCache = nil
 		configuration.urlCredentialStorage = nil
 		return NetworkingService(configuration: configuration)
