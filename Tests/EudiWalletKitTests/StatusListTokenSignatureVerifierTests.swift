@@ -194,6 +194,9 @@ struct StatusListTokenSignatureVerifierTests {
         let warningService = DocumentStatusService(statusList: reference, trustConfig: configuration(.warning), owner: .credential(docType: "urn:eudi:pid:1"))
         let status = try await warningService.getStatus(networkingService: StubNetworking(data: signed))
         #expect(status == .valid)
+        // The public getStatus() fetches with the networking service passed at init.
+        let injectedService = DocumentStatusService(statusList: reference, trustConfig: configuration(.warning), owner: .credential(docType: "urn:eudi:pid:1"), networkingService: StubNetworking(data: signed))
+        #expect(try await injectedService.getStatus() == .valid)
     }
 
     @Test("WRPRC status trust failures block issuance and presentation under enforcement", arguments: [TrustPolicy.enforce, .warning], [false, true])
