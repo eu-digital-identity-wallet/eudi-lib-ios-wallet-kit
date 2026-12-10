@@ -70,6 +70,48 @@ struct StorageManagerCoverageTests {
         #expect(await MainActor.run { !manager.hasData })
     }
 
+    @Test("Consuming multiple one-time credentials updates bounded counts without reloading issued documents")
+    func updatesPresentationCountsWithoutReloadingDocuments() async throws {
+        let secureArea = KeyAttestationTestSecureArea.shared
+        SecureAreaRegistry.shared.register(secureArea: secureArea)
+        let fixture = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
+        let encoded = String(decoding: fixture, as: UTF8.self).filter { !$0.isWhitespace }
+        let credential = try #require(Data(base64URLEncoded: encoded))
+        let docType = try IssuerSigned(data: Array(credential)).issuerAuth.mso.docType
+        let options = CredentialOptions(credentialPolicy: .oneTimeUse, batchSize: 2)
+        let keyOptions = KeyOptions(secureAreaName: KeyAttestationTestSecureArea.name)
+        let storage = StorageManagerCoverageDataStorage()
+        let manager = StorageManager(storageService: storage)
+
+        var ids: [String] = []
+        for _ in 0..<2 {
+            let request = try IssueRequest(credentialOptions: options, keyOptions: keyOptions)
+            _ = try await request.createKeyBatch()
+            let info = DocKeyInfo(secureAreaName: request.secureAreaName, batchSize: 1, credentialPolicy: .oneTimeUse)
+            let document = WalletStorage.Document(id: request.id, docType: docType, docDataFormat: .cbor, data: credential,
+                docKeyInfo: info.toData(), createdAt: .now, metadata: nil, displayName: nil, status: .issued)
+            try await storage.saveDocument(document, batch: nil, allowOverwrite: false)
+            ids.append(request.id)
+        }
+        let documents = try await manager.loadDocuments(status: .issued, uiCulture: nil)
+        let presentationInfo = try await manager.getDocIdsToPresentInfo(documents: try #require(documents))
+        #expect(Set(presentationInfo.keys) == Set(ids))
+        let session = PresentationSession(
+            presentationService: FaultPresentationService(msg: "No verifier transport needed"),
+            storageManager: manager, storageService: storage, docIdToPresentInfo: presentationInfo,
+            documentKeyIndexes: Dictionary(uniqueKeysWithValues: ids.map { ($0, 0) }),
+            userAuthenticationRequired: false, localAuthenticationContext: ThreadSafeAuthContext()
+        )
+        let initialReads = await storage.issuedDocumentLoads
+
+        try await session.updateKeyBatchInfoAndDeleteCredentialIfNeeded(presentedIds: ids, zkpDocumentIds: nil)
+
+        #expect(await storage.issuedDocumentLoads == initialReads)
+        let expected = try CredentialsUsageCounts(total: 1, remaining: 0)
+        let usageCounts = await MainActor.run { manager.docModels.compactMap(\.credentialsUsageCounts) }
+        #expect(usageCounts == [expected, expected])
+    }
+
     @Test("Storage failures are surfaced and retained as wallet errors")
     func storageFailureState() async {
         let manager = StorageManager(storageService: StorageManagerCoverageDataStorage(shouldFail: true))
@@ -93,6 +135,7 @@ struct StorageManagerCoverageTests {
 private actor StorageManagerCoverageDataStorage: DataStorageService {
     private var documents: [WalletStorage.Document]
     private let shouldFail: Bool
+    private(set) var issuedDocumentLoads = 0
 
     init(documents: [WalletStorage.Document] = [], shouldFail: Bool = false) {
         self.documents = documents
@@ -111,6 +154,7 @@ private actor StorageManagerCoverageDataStorage: DataStorageService {
 
     func loadDocuments(status: DocumentStatus) async throws -> [WalletStorage.Document]? {
         try failIfRequested()
+        if status == .issued { issuedDocumentLoads += 1 }
         return documents.filter { $0.status == status }
     }
 

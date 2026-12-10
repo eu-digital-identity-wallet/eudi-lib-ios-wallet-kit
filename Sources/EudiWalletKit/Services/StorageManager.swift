@@ -226,7 +226,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 				case .sdjwt: if let serString = String(data: doc.data, encoding: .utf8), let sd = try? CompactParser().getSignedSdJwt(serialisedString: serString) { .sdJwt(sd) } else { nil }
 			}
 			guard let docTypedData else { return nil }
-			let presentInfo = DocPresentInfo(docType: m.docType, secureAreaName: dki.secureAreaName, docDataFormat: m.docDataFormat, displayName: m.displayName, docClaims: m.docClaims, typedData: docTypedData)
+			let presentInfo = DocPresentInfo(docType: m.docType, secureAreaName: dki.secureAreaName, docDataFormat: m.docDataFormat,
+				displayName: m.displayName, docClaims: m.docClaims, typedData: docTypedData, credentialBatchSize: dki.batchSize)
 			return (m.id, presentInfo)
 		}
 		return Dictionary(uniqueKeysWithValues: dictValues)
@@ -250,7 +251,11 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 
 	private static func getCredentialsUsageCount(id: String, secureAreaName: String?, docKeyInfo: DocKeyInfo?) async throws -> CredentialsUsageCounts {
 		let keyBatch = try await SecureAreaRegistry.shared.get(name: secureAreaName).getKeyBatchInfo(id: id)
-		let counts = keyBatch.usedCounts.prefix(max(0, docKeyInfo?.batchSize ?? keyBatch.batchSize))
+		return try credentialsUsageCount(for: keyBatch, credentialBatchSize: docKeyInfo?.batchSize)
+	}
+
+	static func credentialsUsageCount(for keyBatch: KeyBatchInfo, credentialBatchSize: Int?) throws -> CredentialsUsageCounts {
+		let counts = keyBatch.usedCounts.prefix(max(0, credentialBatchSize ?? keyBatch.batchSize))
 		let remaining = keyBatch.credentialPolicy == .rotateUse ? counts.count : counts.count { $0 == 0 }
 		return try CredentialsUsageCounts(total: counts.count, remaining: remaining)
 	}
