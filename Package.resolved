@@ -1,5 +1,5 @@
 {
-  "originHash" : "a925494c14decb73c703de465d1e0ffe4d04c6b58996a35445729f2225a518c9",
+  "originHash" : "89d6dde57f74a464b118e7659ef07b5366d048885115efbd1fa2831f6104d638",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-statium-swift.git",
       "state" : {
-        "revision" : "a8ee88acbd3002e64f18b9dabd1d71fc9635f756",
-        "version" : "1.0.0"
+        "revision" : "ac19e09d3bf47c764f9e4c9a88a8d7d43b72f1f0",
+        "version" : "1.0.1"
       }
     },
     {

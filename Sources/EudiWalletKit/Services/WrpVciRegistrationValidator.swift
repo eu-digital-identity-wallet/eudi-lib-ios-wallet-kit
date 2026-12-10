@@ -18,6 +18,7 @@ import MdocSecurity18013
 import X509
 import struct MdocDataModel18013.StatusList
 import enum StatiumSwift.CredentialStatus
+import protocol StatiumSwift.NetworkingServiceType
 import OpenID4VCI
 import Logging
 import SensitivityAttribute
@@ -25,8 +26,11 @@ import struct OpenID4VCI.PolicyViolation
 
 typealias WrprcStatusCheck = @Sendable (StatusList, TrustConfiguration) async throws -> CredentialStatus
 
-func checkWrprcStatus(_ statusList: StatusList, _ trustConfig: TrustConfiguration) async throws -> CredentialStatus {
-	try await DocumentStatusService(statusList: statusList, trustConfig: trustConfig, owner: .registrationCertificate).getStatus()
+/// WRPRC status check that fetches the status list token with `networkingService`, or Statium's default when nil.
+func makeWrprcStatusCheck(networkingService: (any NetworkingServiceType)? = nil) -> WrprcStatusCheck {
+	{ statusList, trustConfig in
+		try await DocumentStatusService(statusList: statusList, trustConfig: trustConfig, owner: .registrationCertificate, networkingService: networkingService).getStatus()
+	}
 }
 
 /// Validates the WRP registration certificate (WRPRC) of a credential issuer during OpenID4VCI issuance.
@@ -42,10 +46,11 @@ public actor WrpVciRegistrationValidator {
 	/// Typed violations collected during validation, keyed by credential configuration identifier; the empty key holds request-wide violations.
 	public var wrpVciWarnings = [String: [RegistrationPolicyViolation]]()
 
-	public init(date: Date = .now, trustConfig: TrustConfiguration) {
+	/// - Parameter statusNetworking: Networking for the WRPRC status list request. Defaults to Statium's `NetworkingService()`.
+	public init(date: Date = .now, trustConfig: TrustConfiguration, statusNetworking: (any NetworkingServiceType)? = nil) {
 		self.trustConfig = trustConfig
 		self.date = date
-		self.statusCheck = checkWrprcStatus
+		self.statusCheck = makeWrprcStatusCheck(networkingService: statusNetworking)
 	}
 
 	init(trustConfig: TrustConfiguration, statusCheck: @escaping WrprcStatusCheck) {
@@ -181,7 +186,7 @@ extension WrpVciRegistrationValidator {
 	/// Parses the token, checks its type header, decodes the registration policy, and validates
 	/// expiration, access-certificate binding, status and trust chain.
 	/// - Returns: The decoded registration policy, together with typed violations for all issues found.
-	static func validateWrprcCore(_ trustConfig: TrustConfiguration, wrpac: Certificate?, wrprcData: Data, statusCheck: WrprcStatusCheck = checkWrprcStatus) async throws -> (WrpRegistrationPolicy, [RegistrationPolicyViolation]) {
+	static func validateWrprcCore(_ trustConfig: TrustConfiguration, wrpac: Certificate?, wrprcData: Data, statusCheck: WrprcStatusCheck = makeWrprcStatusCheck()) async throws -> (WrpRegistrationPolicy, [RegistrationPolicyViolation]) {
 		var warnings = [RegistrationPolicyViolation]()
 		let wrprcToken = try x5cVerifyJwtOrCwt.parse(attestData: wrprcData, format: nil)
 		let wrprcPayload: Data

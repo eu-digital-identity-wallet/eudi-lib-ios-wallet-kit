@@ -33,26 +33,31 @@ public actor DocumentStatusService {
 	let dateProvider: @Sendable () -> Date
 	/// Reuses verified tokens until their `ttl` or `exp` ends. Nil fetches the token on each check.
 	let cache: StatusListTokenCache?
+	/// Networking for status list requests.
+	let networkingService: any NetworkingServiceType
 	private static let logger = Logger(label: "DocumentStatusService")
 
 	/// Supplies a fresh validation time for each status check by default.
 	/// Provide `owner` to select the ETSI status-signing context. Missing or unmapped owners
 	/// cannot establish ETSI trust and fail when `statusTrustPolicy` is `.enforce`.
-	public init(statusList: StatusList, dateProvider: @escaping @Sendable () -> Date = { Date() }, trustConfig: TrustConfiguration, cache: StatusListTokenCache? = nil, owner: StatusListOwner? = nil) {
+	/// Provide `networkingService` to use other session settings, for example `NetworkingService(configuration:)`
+	/// with a shorter request timeout. Defaults to Statium's `NetworkingService()`.
+	public init(statusList: StatusList, dateProvider: @escaping @Sendable () -> Date = { Date() }, trustConfig: TrustConfiguration, cache: StatusListTokenCache? = nil, owner: StatusListOwner? = nil, networkingService: (any NetworkingServiceType)? = nil) {
 		self.statusList = statusList
 		self.owner = owner
 		self.trustConfig = trustConfig
 		self.dateProvider = dateProvider
 		self.cache = cache
+		self.networkingService = networkingService ?? NetworkingService()
 	}
 
 	/// Uses a fixed validation time, for callers that explicitly supply a date.
-	public init(statusList: StatusList, date: Date, trustConfig: TrustConfiguration, owner: StatusListOwner? = nil) {
-		self.init(statusList: statusList, dateProvider: { date }, trustConfig: trustConfig, owner: owner)
+	public init(statusList: StatusList, date: Date, trustConfig: TrustConfiguration, owner: StatusListOwner? = nil, networkingService: (any NetworkingServiceType)? = nil) {
+		self.init(statusList: statusList, dateProvider: { date }, trustConfig: trustConfig, owner: owner, networkingService: networkingService)
 	}
 
 	public func getStatus() async throws -> CredentialStatus {
-		try await getStatus(networkingService: NetworkingService())
+		try await getStatus(networkingService: networkingService)
 	}
 
 	func getStatus(networkingService: any NetworkingServiceType) async throws -> CredentialStatus {
