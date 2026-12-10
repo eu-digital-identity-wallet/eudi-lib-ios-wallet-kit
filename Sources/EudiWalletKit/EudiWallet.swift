@@ -742,7 +742,10 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 				docKeyInfos[doc0.id] = nil
 				continue
 			}
-			if dki.batchSize > 1, let dclaims = storage.getDocumentModel(id: doc0.id), dclaims.validUntil == nil || dclaims.validUntil! < .now { docKeyInfos[doc0.id] = nil; continue }
+			if let documentModel = storage.getDocumentModel(id: doc0.id), documentModel.validUntil.map({ $0 < .now }) ?? true {
+				docKeyInfos[doc0.id] = nil
+				continue
+			}
 			let doc = try await storage.storageService.loadDocument(id: doc0.id, status: .issued)
 			docData[doc0.id] = doc?.data
 			documentKeyIndexes[doc0.id] = doc?.keyIndex
