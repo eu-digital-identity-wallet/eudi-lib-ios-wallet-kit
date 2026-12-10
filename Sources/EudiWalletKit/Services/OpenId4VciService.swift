@@ -1345,6 +1345,32 @@ public actor OpenId4VciService {
 		}
 	}
 
+	/// The issuer can return a credential for only a prefix of the keys in the request.
+	static func removeUnusedIssuanceKeys(for request: IssueRequest, credentialCount: Int) async throws {
+		let secureArea = request.secureArea
+		let keyStorage = await secureArea.getStorage()
+		var keyRecord = try await keyStorage.readKeyInfo(id: request.id)
+		let dataKey = kSecValueData as String
+		guard var batchInfo = KeyBatchInfo(from: keyRecord[dataKey]), credentialCount > 0, credentialCount <= batchInfo.batchSize else {
+			throw WalletError(description: "Issued credentials do not match the stored key batch", code: .internalError)
+		}
+		let unusedCount = batchInfo.batchSize - credentialCount
+		guard unusedCount > 0 else { return }
+		batchInfo.usedCounts.removeLast(unusedCount)
+		guard let encoded = batchInfo.toData() else {
+			throw WalletError(description: "Failed to encode the issued key batch", code: .internalError)
+		}
+		// Keep the full batch recorded until deletion succeeds so a retry can finish it.
+		try await secureArea.deleteKeyBatch(id: request.id, startIndex: credentialCount, batchSize: unusedCount)
+		if keyStorage is KeyChainSecureKeyStorage {
+			// A Keychain read includes item identity attributes that cannot be written back.
+			keyRecord = [dataKey: encoded]
+		} else {
+			keyRecord[dataKey] = encoded
+		}
+		try await keyStorage.writeKeyInfo(id: request.id, dict: keyRecord)
+	}
+
 	func finalizeIssuing(issueOutcome: IssuanceOutcome, docType: String?, format: DocDataFormat, issueReq: IssueRequest, deleteId: String?, issuer: (any IssuerType)? = nil, issuerName: String? = nil, issuerIdentifier: String? = nil, issuerLogoUrl: String? = nil, transactionId: String? = nil, lifetimeSource: AuthorizationLifetimeSource = .authorization) async throws -> WalletStorage.Document  {
 		let transactionId = transactionId ?? issueReq.id
 		var issuedNotificationId: String? = nil
@@ -1400,7 +1426,10 @@ public actor OpenId4VciService {
 				await storage.appendDocModel(newDocument, uiCulture: uiCulture)
 				return newDocument
 			}
-			if newDocStatus == .issued { try await validateIssuedDocuments(newDocument, batch: batch, publicKeys: publicKeys, mandatoryClaims: mandatoryClaims) }
+			if newDocStatus == .issued {
+				try await validateIssuedDocuments(newDocument, batch: batch, publicKeys: publicKeys, mandatoryClaims: mandatoryClaims)
+				try await Self.removeUnusedIssuanceKeys(for: issueReq, credentialCount: dkInfo.batchSize)
+			}
 			if let deleteId, storage.getDocumentModel(id: deleteId) != nil { try await storage.deleteDocument(id: deleteId, status: .issued) }
 			try await endIssueDocument(newDocument, batch: batch)
 			await storage.appendDocModel(newDocument, uiCulture: uiCulture)

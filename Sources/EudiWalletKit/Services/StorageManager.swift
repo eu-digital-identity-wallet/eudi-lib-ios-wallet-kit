@@ -67,7 +67,7 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 		case .issued:
 			let models = await docs.asyncCompactMap { d -> DocClaimsModel? in
 				let mdoc = Self.toClaimsModel(doc:d, uiCulture: uiCulture, modelFactory: modelFactory)
-				if let mdoc { mdoc.credentialsUsageCounts = try? await getCredentialsUsageCount(id: mdoc.id) }
+				if let mdoc { mdoc.credentialsUsageCounts = try? await Self.getCredentialsUsageCount(id: d.id, secureAreaName: mdoc.secureAreaName, docKeyInfo: DocKeyInfo(from: d.docKeyInfo)) }
 				return mdoc
 			}
 			await MainActor.run { docModels = models }
@@ -91,7 +91,7 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 		case .issued:
 			let mdoc: DocClaimsModel? = Self.toClaimsModel(doc: doc, uiCulture: uiCulture, modelFactory: modelFactory)
 			if let mdoc {
-				mdoc.credentialsUsageCounts = try? await getCredentialsUsageCount(id: doc.id)
+				mdoc.credentialsUsageCounts = try? await Self.getCredentialsUsageCount(id: doc.id, secureAreaName: mdoc.secureAreaName, docKeyInfo: DocKeyInfo(from: doc.docKeyInfo))
 				await MainActor.run { docModels.append(mdoc) }
 			} else { logger.error("Could not decode document claims", metadata: ["document.type": "\(String(describing: doc.docType), sensitivity: .sensitive)"]) }
 			return mdoc
@@ -138,8 +138,11 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 	/// published property so observers of the `DocClaimsModel` are notified.
 	public func refreshUsageCounters() async throws {
 		let modelInfos = await MainActor.run { docModels.map { ($0.id, $0.secureAreaName) } }
+		guard !modelInfos.isEmpty else { return }
+		let documents = try await storageService.loadDocuments(status: .issued) ?? []
+		let keyInfoByID = Dictionary(documents.map { ($0.id, DocKeyInfo(from: $0.docKeyInfo)) }, uniquingKeysWith: { first, _ in first })
 		for (id, secureAreaName) in modelInfos {
-			let usageCount = try await Self.getCredentialsUsageCount(id: id, secureAreaName: secureAreaName)
+			let usageCount = try await Self.getCredentialsUsageCount(id: id, secureAreaName: secureAreaName, docKeyInfo: keyInfoByID[id] ?? nil)
 			await setUsageCount(usageCount, id: id)
 		}
 	}
@@ -216,8 +219,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 		let docs = if let documents { documents } else { try? await storageService.loadDocuments(status: .issued) }
 		let dictValues = await docModels.asyncCompactMap { m -> (String, DocPresentInfo)? in
 			guard let doc = docs?.first(where: { $0.id == m.id }), let dki = DocKeyInfo(from: doc.docKeyInfo) else { return nil }
-			let bValid = (try? await hasAnyCredential(id: m.id)) ?? false
-			guard bValid else { return nil }
+			guard let usage = try? await Self.getCredentialsUsageCount(id: m.id, secureAreaName: dki.secureAreaName, docKeyInfo: dki),
+				usage.remaining > 0 else { return nil }
 			let docTypedData: DocTypedData? = switch m.docDataFormat {
 				case .cbor: if let iss = try? IssuerSigned(data: doc.data.bytes) { .msoMdoc(iss) } else { nil }
 				case .sdjwt: if let serString = String(data: doc.data, encoding: .utf8), let sd = try? CompactParser().getSignedSdJwt(serialisedString: serString) { .sdJwt(sd) } else { nil }
@@ -235,14 +238,21 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 	}
 
 	public func getCredentialsUsageCount(id: String) async throws -> CredentialsUsageCounts? {
-		let secureAreaName = getDocumentModel(id: id)?.secureAreaName
-		return try await Self.getCredentialsUsageCount(id: id, secureAreaName: secureAreaName)
+		let document = try await storageService.loadDocuments(status: .issued)?.first { $0.id == id }
+		let docKeyInfo = DocKeyInfo(from: document?.docKeyInfo)
+		let secureAreaName = docKeyInfo?.secureAreaName ?? getDocumentModel(id: id)?.secureAreaName
+		return try await Self.getCredentialsUsageCount(id: id, secureAreaName: secureAreaName, docKeyInfo: docKeyInfo)
 	}
 
 	public static func getCredentialsUsageCount(id: String, secureAreaName: String?) async throws -> CredentialsUsageCounts? {
-		let kbi = try await SecureAreaRegistry.shared.get(name: secureAreaName).getKeyBatchInfo(id: id)
-		let remaining = if kbi.credentialPolicy == .rotateUse { kbi.usedCounts.count } else { kbi.usedCounts.count { $0 == 0 } }
-		return try! CredentialsUsageCounts(total: kbi.usedCounts.count, remaining: remaining)
+		try await getCredentialsUsageCount(id: id, secureAreaName: secureAreaName, docKeyInfo: nil)
+	}
+
+	private static func getCredentialsUsageCount(id: String, secureAreaName: String?, docKeyInfo: DocKeyInfo?) async throws -> CredentialsUsageCounts {
+		let keyBatch = try await SecureAreaRegistry.shared.get(name: secureAreaName).getKeyBatchInfo(id: id)
+		let counts = keyBatch.usedCounts.prefix(max(0, docKeyInfo?.batchSize ?? keyBatch.batchSize))
+		let remaining = keyBatch.credentialPolicy == .rotateUse ? counts.count : counts.count { $0 == 0 }
+		return try CredentialsUsageCounts(total: counts.count, remaining: remaining)
 	}
 
 	/// Load documents from storage
