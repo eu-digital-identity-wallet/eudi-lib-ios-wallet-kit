@@ -1366,11 +1366,11 @@ public actor OpenId4VciService {
 		}
 		// Keep the full batch recorded until deletion succeeds so a retry can finish it.
 		try await secureArea.deleteKeyBatch(id: request.id, startIndex: credentialCount, batchSize: unusedCount)
+		keyRecord[dataKey] = encoded
 		if keyStorage is KeyChainSecureKeyStorage {
-			// A Keychain read includes item identity attributes that cannot be written back.
-			keyRecord = [dataKey: encoded]
-		} else {
-			keyRecord[dataKey] = encoded
+			// Preserve key metadata while excluding the item identity attributes from the write.
+			let writableAttributes: Set<String> = [dataKey, kSecAttrDescription as String, kSecAttrComment as String]
+			keyRecord = keyRecord.filter { writableAttributes.contains($0.key) }
 		}
 		try await keyStorage.writeKeyInfo(id: request.id, dict: keyRecord)
 	}
