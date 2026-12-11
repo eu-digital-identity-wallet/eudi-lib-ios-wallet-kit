@@ -737,8 +737,15 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
-			guard kbi.batchSize > 1 else { if kbi.credentialPolicy == .oneTimeUse && kbi.usedCounts[0] > 0 { docKeyInfos[doc0.id] = nil }; continue }
-			if let dclaims = storage.getDocumentModel(id: doc0.id), dclaims.validUntil == nil || dclaims.validUntil! < .now { docKeyInfos[doc0.id] = nil; continue }
+			guard kbi.batchSize > 1 else {
+				if let usedCount = kbi.usedCounts.first, kbi.credentialPolicy != .oneTimeUse || usedCount == 0 { continue }
+				docKeyInfos[doc0.id] = nil
+				continue
+			}
+			if let documentModel = storage.getDocumentModel(id: doc0.id), documentModel.validUntil.map({ $0 < .now }) ?? true {
+				docKeyInfos[doc0.id] = nil
+				continue
+			}
 			let doc = try await storage.storageService.loadDocument(id: doc0.id, status: .issued)
 			docData[doc0.id] = doc?.data
 			documentKeyIndexes[doc0.id] = doc?.keyIndex

@@ -237,9 +237,10 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			if newKeyBatchInfo.credentialPolicy == .oneTimeUse {
 				try await storageService?.deleteDocumentCredential(id: id, index: keyIndex)
 				try await secureArea.deleteKeyBatch(id: id, startIndex: keyIndex, batchSize: 1)
-				let remaining: Int? = newKeyBatchInfo.usedCounts.count { $0 == 0 }
-				let uc = remaining.map { try! CredentialsUsageCounts(total: newKeyBatchInfo.usedCounts.count, remaining: $0) }
-				await storageManager?.setUsageCount(uc, id: id)
+				if let storageManager {
+					let usage = try? StorageManager.credentialsUsageCount(for: newKeyBatchInfo, credentialBatchSize: dpi.credentialBatchSize)
+					await storageManager.setUsageCount(usage, id: id)
+				}
 			}
 		}
 	}
