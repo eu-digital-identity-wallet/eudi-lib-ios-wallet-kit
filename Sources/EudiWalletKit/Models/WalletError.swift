@@ -84,6 +84,9 @@ public struct WalletError: LocalizedError {
 		case missingVciConfiguration
 		/// Unsupportted credential configuration
 		case unsupportedCredentialConfiguration
+		/// The issuer's credential configuration no longer carries the document's format and type, so the document was
+		/// not reissued and was kept. `context` names the configuration and the document on either side of the check.
+		case reissuanceConfigurationMismatch
 		/// no client attestation algorithm found
 		case noClientAttestationAlgorithmFound
 		/// invalid Wrprc
