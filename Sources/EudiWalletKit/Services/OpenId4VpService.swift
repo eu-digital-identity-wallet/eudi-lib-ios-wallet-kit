@@ -16,6 +16,7 @@ limitations under the License.
 Created on 04/10/2023
 */
 
+#if openid4vp
 import Foundation
 import os
 @preconcurrency import LocalAuthentication
@@ -793,3 +794,4 @@ struct OpenID4VPNetworking: Networking {
 		try await networking.data(for: request)
 	}
 }
+#endif

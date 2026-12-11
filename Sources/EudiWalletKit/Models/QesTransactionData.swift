@@ -5,6 +5,7 @@
  * You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0
  */
 
+#if openid4vp
 import Foundation
 import OpenID4VP
 
@@ -287,3 +288,4 @@ func requireQes(_ condition: Bool, _ message: String) throws {
 private func requireNonblankQes(_ values: [String?]) throws {
     try requireQes(values.compactMap { $0 }.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, "QES fields must not be blank")
 }
+#endif

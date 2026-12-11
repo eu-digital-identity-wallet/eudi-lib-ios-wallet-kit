@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import CryptoKit
 import Testing
@@ -152,7 +153,7 @@ extension MdocTransactionDataTests {
         SecureAreaRegistry.shared.register(secureArea: area)
         let publicKey = try #require(try await area.createKeyBatch(id: id, credentialOptions: .init(credentialPolicy: .rotateUse, batchSize: 1), keyOptions: .init(curve: .P256)).first)
         let source = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
-        let bytes = try #require(Data(base64URLEncoded: String(decoding: source, as: UTF8.self).removeWhitespaceAndNewlines()))
+        let bytes = try #require(Data(base64URLEncoded: String(decoding: source, as: UTF8.self).filter { !$0.isWhitespace }))
         let original = try IssuerSigned(data: Array(bytes))
         // Synthetic issuer fixture: replace only the device key/authorizations. This test
         // exercises holder signing and dispatch, not issuer signature verification.
@@ -225,3 +226,4 @@ extension MdocTransactionDataTests {
         if scenario == "declined" { #expect(log.transactionResult == .notCompleted) }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if openid4vp
 import CryptoKit
 
 import Foundation
@@ -82,7 +83,7 @@ struct DcqlQueryTests {
 							"Invalid UTF-8 in resource: \(resourceFileName).\(ext)"
 					])
 			}
-			guard let base64Data = Data(base64URLEncoded: strData.removeWhitespaceAndNewlines())
+			guard let base64Data = Data(base64URLEncoded: strData.filter { !$0.isWhitespace })
 			else {
 				throw NSError(
 					domain: "TestError", code: 3,
@@ -1272,6 +1273,8 @@ struct DcqlQueryTests {
 		#expect(warnings.count == 1, "Should have one option key with violations")
 		let violations = warnings["option1"]
 		#expect(violations?.count == 1)
+		let portraitPath = MdocDataModel18013.ClaimPath([.claim(name: "org.iso.18013.5.1"), .claim(name: "portrait")])
+		#expect(violations?.first?.reason == .overAskedClaims(docType: selection.docType, claims: [portraitPath]))
 		#expect(violations?.first?.message.contains("portrait") == true)
 	}
 
@@ -1366,3 +1369,4 @@ struct DcqlQueryTests {
 		#expect(warnings.isEmpty)
 	}
 }
+#endif

@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import OpenID4VP
 import Testing
@@ -59,3 +60,4 @@ struct CredentialQuerySelectionTests {
         }
     }
 }
+#endif

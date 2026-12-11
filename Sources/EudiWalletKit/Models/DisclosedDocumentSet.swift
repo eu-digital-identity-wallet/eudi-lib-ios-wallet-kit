@@ -5,8 +5,10 @@
 //  Created by PHILIP SAKELLAROPOULOS on 7/30/26.
 //
 import Foundation
+#if openid4vp
 import OpenID4VP
 import OrderedCollections
+#endif
 
 /// A set of documents that can be disclosed in response to a single presentation request.
 ///
@@ -25,6 +27,7 @@ public struct DisclosedDocumentSet {
 	/// Violations of the relying party's registration policy detected for this request.
 	/// The presentation can still proceed; these are surfaced to the user as warnings.
 	public let warnings: [PresentationPolicyViolation]?
+	#if openid4vp
 	/// Transactions to show before consent, keyed by the initially assigned wallet document.
 	/// After a credential subset is chosen, authorization is reassigned to the documents sent.
 	public let transactionData: [String: [PresentationTransactionData]]
@@ -35,7 +38,9 @@ public struct DisclosedDocumentSet {
 	public let credentialQueries: [CredentialQuerySelection]
 	/// Original credential-set alternatives and their required flags, when present.
 	public let credentialSets: [CredentialSetQuery]?
+	#endif
 
+	#if openid4vp
 	/// Creates a disclosed document set.
 	/// - Parameters:
 	///   - docElements: The requested elements of each matching document.
@@ -49,5 +54,11 @@ public struct DisclosedDocumentSet {
 		self.warnings = warnings
 		self.transactionData = transactionData
 	}
+	#else
+	public init(docElements: [DocElements], warnings: [PresentationPolicyViolation]?, requestName: String? = nil) {
+		self.docElements = docElements
+		self.requestName = requestName
+		self.warnings = warnings
+	}
+	#endif
 }
- 

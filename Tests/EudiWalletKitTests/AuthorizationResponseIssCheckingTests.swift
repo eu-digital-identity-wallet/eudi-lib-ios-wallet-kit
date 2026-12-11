@@ -1,3 +1,4 @@
+#if openid4vci
 import MdocDataModel18013
 import OpenID4VCI
 import Testing
@@ -19,3 +20,4 @@ struct AuthorizationResponseIssCheckingTests {
         #expect(config.authResponseIssChecking == policy)
     }
 }
+#endif

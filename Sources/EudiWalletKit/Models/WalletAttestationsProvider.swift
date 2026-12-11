@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Foundation
 import OpenID4VCI
 import JOSESwift
@@ -35,3 +36,4 @@ public extension WalletAttestationsProvider {
 		try await getKeysAttestation(keys: keys, nonce: nonce)
 	}
 }
+#endif

@@ -17,7 +17,9 @@
 import Foundation
 import MdocDataModel18013
 import MdocDataTransfer18013
+#if openid4vp
 import struct OpenID4VP.DCQL
+#endif
 import struct eudi_lib_sdjwt_swift.SignedSDJWT
 
 /// Builds TS10 presentation entries from requests and responses.
@@ -34,6 +36,7 @@ enum TransactionLogUtils {
 	}
 	private static let defaultLang = "en"
 
+	#if openid4vp
 	/// Parses requested claims from every DCQL credential and claim alternative, including unmatched types.
 	/// When claims are omitted, expands the paths from all matching wallet credentials if available.
 	static func parseRequestedClaims(_ dcql: DCQL, queryable: (any DcqlQueryable)? = nil) -> [ClaimInfo] {
@@ -57,6 +60,7 @@ enum TransactionLogUtils {
 		}
 		return mergeClaims(result)
 	}
+	#endif
 
 	/// Parses requested mdoc claims as namespace and element paths, grouped by document type.
 	static func parseRequestedClaims(_ request: DeviceRequest) -> [ClaimInfo] {

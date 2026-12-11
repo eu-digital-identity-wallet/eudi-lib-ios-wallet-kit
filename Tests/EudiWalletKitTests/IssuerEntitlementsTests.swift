@@ -1,3 +1,4 @@
+#if openid4vci
 import Testing
 @testable import EudiWalletKit
 
@@ -44,3 +45,4 @@ struct IssuerEntitlementsTests {
         #expect(TransactionLogUtils.interactingPartyType(incorrectCase) == nil)
     }
 }
+#endif

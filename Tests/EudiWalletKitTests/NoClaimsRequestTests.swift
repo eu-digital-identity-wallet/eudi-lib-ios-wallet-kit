@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import Testing
 import MdocDataModel18013
@@ -43,3 +44,4 @@ struct NoClaimsRequestTests {
 		#expect(DocElements.sdJwt(elements).selectedItemsDictionary[""]?.isEmpty == true)
 	}
 }
+#endif
