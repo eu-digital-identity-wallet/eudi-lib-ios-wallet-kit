@@ -36,7 +36,11 @@ extension MetadataCacheTests.ReissueDocumentTests {
 				credentialOptions: metadata.credentialOptions, keyOptions: metadata.keyOptions, backgroundOnly: true)
 			Issue.record("Expected the reissuance to fail")
 		} catch let error as WalletError {
-			#expect(error.code == .unsupportedCredentialConfiguration)
+			#expect(error.code == .reissuanceConfigurationMismatch)
+			#expect(error.context["documentId"] == document.id)
+			#expect(error.context["configurationIdentifier"] == "pid")
+			#expect(error.context["documentType"] == "urn:eudi:pid:1")
+			#expect(error.context["documentFormat"] == "sjwt")
 		}
 		#expect(await networking.requests.isEmpty)
 		#expect(storage.getDocumentModel(id: document.id) != nil)

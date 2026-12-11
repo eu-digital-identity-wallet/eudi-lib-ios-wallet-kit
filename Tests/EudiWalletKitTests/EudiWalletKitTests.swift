@@ -495,7 +495,7 @@ struct EudiWalletKitTests {
 		try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [publicKeyData])
 	}
 
-	@Test("SD-JWT issuer metadata and JWKS use the wallet's networking client")
+	@Test("Short SD-JWT issuance uses the wallet's networking client and keeps the bound key")
 	func testSdJwtIssuerMetadataUsesWalletNetworking() async throws {
 		let issuerURL = "https://issuer.example/tenant"
 		let metadataURL = try #require(URL(string: "https://issuer.example/.well-known/jwt-vc-issuer/tenant"))
@@ -514,28 +514,53 @@ struct EudiWalletKitTests {
 		#else
 		let trustConfig = TrustConfiguration(rootIaca: [])
 		#endif
+		let storage = try SwiftDataStorageService(isStoredInMemoryOnly: true)
 		let wallet = try EudiWallet(
 			eudiWalletConfig: EudiWalletConfiguration(serviceName: "test.sd-jwt-networking"),
-			trustConfig: trustConfig, storageService: TestDataStorageService(), networking: networking
+			trustConfig: trustConfig, storageService: storage, networking: networking,
+			secureAreas: [KeyAttestationTestSecureArea.shared]
 		)
 		let service = try wallet.registerOpenId4VciService(
 			name: UUID().uuidString, config: OpenId4VciConfiguration(credentialIssuerURL: issuerURL)
 		)
 
+		let options = CredentialOptions(credentialPolicy: .rotateUse, batchSize: 3)
+		let request = try IssueRequest(credentialOptions: options,
+			keyOptions: KeyOptions(secureAreaName: KeyAttestationTestSecureArea.name))
+		let keys = try await request.createKeyBatch()
+		let holderKey = try #require(keys.first)
+		let holderJwk = ["kty": "EC", "crv": "P-256",
+			"x": Data(holderKey.x).base64URLEncodedString(), "y": Data(holderKey.y).base64URLEncodedString()]
 		let docType = "urn:eu:europa:ec:eudi:pid:1"
 		let header = Data(#"{"alg":"ES256","typ":"dc+sd-jwt"}"#.utf8).base64URLEncodedString()
 		let payload = try JSONSerialization.data(withJSONObject: [
-			"iss": issuerURL, "vct": docType, "_sd_alg": "sha-256", "cnf": ["jwk": jwk]
+			"iss": issuerURL, "vct": docType, "_sd_alg": "sha-256", "cnf": ["jwk": holderJwk]
 		]).base64URLEncodedString()
 		let signingInput = "\(header).\(payload)"
 		let signature = try signingKey.signature(for: Data(signingInput.utf8)).rawRepresentation.base64URLEncodedString()
-		let document = WalletStorage.Document(
-			id: UUID().uuidString, docType: docType, docDataFormat: .sdjwt,
-			data: Data("\(signingInput).\(signature)~".utf8), docKeyInfo: nil,
-			createdAt: .now, metadata: nil, displayName: nil, status: .issued
+		let credential = "\(signingInput).\(signature)~"
+		let configuration = CredentialConfiguration(
+			configurationIdentifier: try CredentialConfigurationIdentifier(value: "pid-sd-jwt"),
+			credentialIssuerIdentifier: issuerURL, vct: docType,
+			supportsAttestationProofType: false, supportsJwtProofTypeWithAttestation: false, supportsPlainJwtProof: true,
+			credentialSigningAlgValuesSupported: ["ES256"], dpopSigningAlgValuesSupported: nil,
+			clientAttestationPopSigningAlgValuesSupported: nil, issuerDisplay: [], display: [], claims: [],
+			format: .sdjwt, defaultCredentialOptions: options
 		)
-		let publicKey = CoseKey(x: Array(x), y: Array(y), crv: .P256)
-		try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [Data(publicKey.encode(options: CBOROptions()))])
+		let authorized = AuthorizedRequest(
+			accessToken: try IssuanceAccessToken(accessToken: "test-token", tokenType: .bearer),
+			refreshToken: nil, credentialIdentifiers: nil, timeStamp: 0, dPopNonce: nil, grantType: nil
+		)
+		let outcome = try await OpenId4VciService.handleCredentialResponse(
+			credentials: [.string(credential)], publicKeys: keys.map { Data($0.encode(options: CBOROptions())) },
+			configuration: configuration, authorized: authorized, notificationId: nil, logger: logger
+		)
+		let document = try await service.finalizeIssuing(issueOutcome: outcome, docType: docType, format: .sdjwt,
+			issueReq: request, deleteId: nil)
+		let retainedBatch = try await request.secureArea.getKeyBatchInfo(id: document.id)
+		let selected = try await storage.loadDocument(id: document.id, status: .issued)
+		#expect(retainedBatch.batchSize == 1)
+		#expect(selected?.data == Data(credential.utf8))
 		#expect(await networking.requests == [metadataURL, jwksURL])
 	}
 
