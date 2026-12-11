@@ -30,6 +30,52 @@ struct WalletEntryCoverageTests {
         }
     }
 
+    @Test("A single-key one-time credential is presentable only before consumption")
+    func singleKeyOneTimeCredentialPresentation() async throws {
+        let secureArea = KeyAttestationTestSecureArea.shared
+        let storage = try SwiftDataStorageService(isStoredInMemoryOnly: true)
+        let wallet = try makeWallet(storageService: storage, secureAreas: [secureArea])
+        let document = try await storeOneTimeMdoc(in: storage, keyBatchSize: 1)
+        _ = try await wallet.loadDocuments(status: .issued)
+
+        let (before, _) = try await wallet.prepareServiceDataParameters()
+        #expect(before.documentData[document.id] == document.data)
+        #expect(before.documentKeyIndexes[document.id] == 0)
+        #expect(before.docKeyInfos.keys.contains(document.id))
+        let service = FaultPresentationService(msg: "No verifier transport needed")
+        let session = await wallet.beginPresentation(service: service, sessionTransactionLogger: nil)
+        #expect(session.docIdToPresentInfo[document.id]?.docType == document.docType)
+
+        try await session.updateKeyBatchInfoAndDeleteCredentialIfNeeded(presentedIds: [document.id], zkpDocumentIds: nil)
+        let consumedBatch = try await secureArea.getKeyBatchInfo(id: document.id)
+        #expect(consumedBatch.usedCounts == [1])
+
+        let (after, storedDocuments) = try await wallet.prepareServiceDataParameters()
+        #expect(storedDocuments.map(\.id) == [document.id])
+        #expect(after.documentData[document.id] == nil)
+        #expect(!after.docKeyInfos.keys.contains(document.id))
+        let nextSession = await wallet.beginPresentation(service: service, sessionTransactionLogger: nil)
+        #expect(nextSession.docIdToPresentInfo.isEmpty)
+    }
+
+    @Test("An expired credential in a legacy batch with surplus keys is excluded from transfer")
+    func expiredLegacySingleCredentialIsExcluded() async throws {
+        let secureArea = KeyAttestationTestSecureArea.shared
+        let storage = try SwiftDataStorageService(isStoredInMemoryOnly: true)
+        let wallet = try makeWallet(storageService: storage, secureAreas: [secureArea])
+        let document = try await storeOneTimeMdoc(in: storage, keyBatchSize: 2)
+        _ = try await wallet.loadDocuments(status: .issued)
+        let validUntil = try #require(wallet.storage.getDocumentModel(id: document.id)?.validUntil)
+        try #require(validUntil < .now)
+        // The record is selectable by the storage layer because its credential has not been consumed.
+        #expect(try await storage.loadDocument(id: document.id, status: .issued)?.data == document.data)
+
+        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+
+        #expect(parameters.documentData[document.id] == nil)
+        #expect(!parameters.docKeyInfos.keys.contains(document.id))
+    }
+
     @Test("Presentation using a supplied service returns an error session when the wallet is empty")
     func suppliedServiceWithoutDocuments() async throws {
         let wallet = try makeWallet()
@@ -130,7 +176,28 @@ struct WalletEntryCoverageTests {
         }
     }
 
-    private func makeWallet(serviceName: String = "wallet-entry-\(UUID().uuidString)") throws -> EudiWallet {
+    private func storeOneTimeMdoc(in storage: SwiftDataStorageService, keyBatchSize: Int) async throws -> WalletStorage.Document {
+        let options = CredentialOptions(credentialPolicy: .oneTimeUse, batchSize: keyBatchSize)
+        let keyOptions = KeyOptions(secureAreaName: KeyAttestationTestSecureArea.name)
+        let request = try IssueRequest(credentialOptions: options, keyOptions: keyOptions)
+        _ = try await request.createKeyBatch()
+
+        let fixture = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
+        let encoded = String(decoding: fixture, as: UTF8.self).filter { !$0.isWhitespace }
+        let credential = try #require(Data(base64URLEncoded: encoded))
+        let docType = try IssuerSigned(data: Array(credential)).issuerAuth.mso.docType
+        let docKeyInfo = DocKeyInfo(secureAreaName: request.secureAreaName, batchSize: 1, credentialPolicy: .oneTimeUse)
+        let document = WalletStorage.Document(id: request.id, docType: docType, docDataFormat: .cbor, data: credential,
+            docKeyInfo: docKeyInfo.toData(), createdAt: .now, metadata: nil, displayName: nil, status: .issued)
+        try await storage.saveDocument(document, batch: [document], allowOverwrite: false)
+        return document
+    }
+
+    private func makeWallet(
+        serviceName: String = "wallet-entry-\(UUID().uuidString)",
+        storageService: any DataStorageService = EmptyWalletEntryStorage(),
+        secureAreas: [any SecureArea]? = nil
+    ) throws -> EudiWallet {
         #if canImport(EudiEtsi1196x2)
         let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
         #else
@@ -139,7 +206,8 @@ struct WalletEntryCoverageTests {
         return try EudiWallet(
             eudiWalletConfig: EudiWalletConfiguration(serviceName: serviceName),
             trustConfig: trustConfig,
-            storageService: EmptyWalletEntryStorage()
+            storageService: storageService,
+            secureAreas: secureAreas
         )
     }
 }
