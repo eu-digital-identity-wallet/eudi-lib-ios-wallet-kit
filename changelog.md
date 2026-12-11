@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Raise `.reissuanceConfigurationMismatch` instead of `.unsupportedCredentialConfiguration` when the issuer's credential configuration no longer carries the document's format and type, so a caller can tell that refusal from the proof type check in `initSecurityKeys`, which keeps `.unsupportedCredentialConfiguration`. The error's `context` names the configuration and the document on either side of the check.
 - Fetch status lists for document status and WRPRC checks with the settings of the wallet's `URLSession` networking client, such as its request timeout. The URL cache and credential storage stay off. Add the `statusNetworking` parameter to `EudiWallet`, `DocumentStatusService`, `WrpVciRegistrationValidator` and `WrpVpRegistrationValidator` to set the networking explicitly, for example `NetworkingService(configuration:)`.
 - Update StatiumSwift to v1.0.1
 
