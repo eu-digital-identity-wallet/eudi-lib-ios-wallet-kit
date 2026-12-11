@@ -617,7 +617,7 @@ public actor OpenId4VciService {
 		if let document = storage.getDocumentModel(id: documentId) {
 			let configurationType = credentialConfiguration.format == .cbor ? credentialConfiguration.docType : credentialConfiguration.vct
 			guard credentialConfiguration.format == document.docDataFormat, configurationType == document.docType else {
-				throw WalletError(description: "Reissuance not possible: credential configuration \(docMetadata.configurationIdentifier) is \(configurationType ?? "") (\(credentialConfiguration.format)), document \(documentId) is \(document.docType) (\(document.docDataFormat))", code: .unsupportedCredentialConfiguration)
+				throw WalletError(description: "Reissuance not possible: credential configuration \(docMetadata.configurationIdentifier) is \(configurationType ?? "") (\(credentialConfiguration.format)), document \(documentId) is \(document.docType) (\(document.docDataFormat))", code: .reissuanceConfigurationMismatch, context: ["documentId": documentId, "configurationIdentifier": docMetadata.configurationIdentifier, "configurationType": configurationType ?? "", "configurationFormat": credentialConfiguration.format.rawValue, "documentType": document.docType, "documentFormat": document.docDataFormat.rawValue])
 			}
 		}
 		let offerUri = UUID().uuidString
