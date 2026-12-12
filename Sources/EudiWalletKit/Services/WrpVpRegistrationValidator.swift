@@ -140,7 +140,7 @@ public actor WrpVpRegistrationValidator {
 			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "WRP policy could not be created: \(error.localizedDescription)"))
 			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
 			return trustConfig.wrprcVpTrustPolicy == .enforce ?
-				.notGranted(error: .init(error.localizedDescription)) :
+				.notGranted(error: .init(error.localizedDescription, underlyingError: error)) :
 				.granted(warnings: ["": [.init(error.localizedDescription)]])
 	  }
 	}
