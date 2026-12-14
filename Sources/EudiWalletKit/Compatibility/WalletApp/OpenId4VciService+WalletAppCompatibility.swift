@@ -269,62 +269,57 @@ extension OpenId4VciService {
 		// batch issuance prompts the user for authentication once rather than once per document.
 		let localAuthenticationContext = self.localAuthenticationContext
 
-		// Loop only the credential API call per identifier, under the single refreshed authorization.
-		let documents = try await withThrowingTaskGroup(of: WalletStorage.Document.self) { group in
-			for (index, docTypeIdentifier) in docTypeIdentifiers.enumerated() {
-				let configuration = credentialConfigurations[index]
-				let deleteId = docIds[index]
-				let inheritedLifetime = inheritedLifetimes[index]
-				group.addTask {
-					let service = try OpenId4VciService(
-						uiCulture: uiCulture,
-						config: config,
-						networking: networking,
-						storage: storage,
-						storageService: storageService,
-						trustConfig: trustConfig,
-						localAuthenticationContext: localAuthenticationContext
-					)
-					let usedCredentialOptions = try await service.validateCredentialOptions(
-						docTypeIdentifier: docTypeIdentifier,
-						credentialOptions: credentialOptions,
-						offer: offer
-					)
-					var issueReq = try await service.prepareIssuing(
-						id: UUID().uuidString,
-						docTypeIdentifier: docTypeIdentifier,
-						displayName: nil,
-						credentialOptions: usedCredentialOptions,
-						keyOptions: keyOptions,
-						disablePrompt: index > 0,
-						promptMessage: promptMessage
-					)
-					issueReq.keyOptions?.additionalOptions = Data(configuration.configurationIdentifier.value.utf8)
-					let (bindingKeys, publicKeys) = try await service.initSecurityKeys(configuration, clientId: issuer.config.client.id, issueReq: &issueReq)
-					let outcome = try await service.issueDocumentByOfferUrl(
-						issuer: issuer,
-						offer: offer,
-						authorizedOutcome: .authorized(refreshed),
-						configuration: configuration,
-						bindingKeys: bindingKeys,
-						publicKeys: publicKeys,
-						promptMessage: promptMessage
-					)
-					return try await service.finalizeIssuing(
-						issueOutcome: outcome,
-						docType: docTypeIdentifier.docType,
-						format: configuration.format,
-						issueReq: issueReq,
-						deleteId: deleteId,
-						lifetimeSource: .inherited(inheritedLifetime)
-					)
-				}
+		// One request at a time: the requests share the DPoP key, and an issuer that keeps only its
+		// latest DPoP nonce rejects a retry that carries the nonce a parallel request has replaced.
+		var documents = [WalletStorage.Document]()
+		var current = refreshed
+		for (index, docTypeIdentifier) in docTypeIdentifiers.enumerated() {
+			let configuration = credentialConfigurations[index]
+			let service = try OpenId4VciService(
+				uiCulture: uiCulture,
+				config: config,
+				networking: networking,
+				storage: storage,
+				storageService: storageService,
+				trustConfig: trustConfig,
+				localAuthenticationContext: localAuthenticationContext
+			)
+			let usedCredentialOptions = try await service.validateCredentialOptions(
+				docTypeIdentifier: docTypeIdentifier,
+				credentialOptions: credentialOptions,
+				offer: offer
+			)
+			var issueReq = try await service.prepareIssuing(
+				id: UUID().uuidString,
+				docTypeIdentifier: docTypeIdentifier,
+				displayName: nil,
+				credentialOptions: usedCredentialOptions,
+				keyOptions: keyOptions,
+				disablePrompt: index > 0,
+				promptMessage: promptMessage
+			)
+			issueReq.keyOptions?.additionalOptions = Data(configuration.configurationIdentifier.value.utf8)
+			let (bindingKeys, publicKeys) = try await service.initSecurityKeys(configuration, clientId: issuer.config.client.id, issueReq: &issueReq)
+			let outcome = try await service.issueDocumentByOfferUrl(
+				issuer: issuer,
+				offer: offer,
+				authorizedOutcome: .authorized(current),
+				configuration: configuration,
+				bindingKeys: bindingKeys,
+				publicKeys: publicKeys,
+				promptMessage: promptMessage
+			)
+			if case .issued(_, _, let authorized, _) = outcome {
+				current = authorized
 			}
-			var documents = [WalletStorage.Document]()
-			for try await document in group {
-				documents.append(document)
-			}
-			return documents
+			documents.append(try await service.finalizeIssuing(
+				issueOutcome: outcome,
+				docType: docTypeIdentifier.docType,
+				format: configuration.format,
+				issueReq: issueReq,
+				deleteId: docIds[index],
+				lifetimeSource: .inherited(inheritedLifetimes[index])
+			))
 		}
 		logger.info("Refresh token: re-issued \(documents.count) credential(s) under one refreshed authorization (replaced docIds \(docIds)).")
 		return (documents, refreshed)
