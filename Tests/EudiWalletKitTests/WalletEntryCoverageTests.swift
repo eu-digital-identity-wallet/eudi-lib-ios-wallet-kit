@@ -35,7 +35,7 @@ struct WalletEntryCoverageTests {
         let secureArea = KeyAttestationTestSecureArea.shared
         let storage = try SwiftDataStorageService(isStoredInMemoryOnly: true)
         let wallet = try makeWallet(storageService: storage, secureAreas: [secureArea])
-        let document = try await storeOneTimeMdoc(in: storage, keyBatchSize: 1)
+        let document = try await storeOneTimeSdJwt(in: storage)
         _ = try await wallet.loadDocuments(status: .issued)
 
         let (before, _) = try await wallet.prepareServiceDataParameters()
@@ -174,6 +174,28 @@ struct WalletEntryCoverageTests {
         } catch {
             #expect((error as NSError).domain == "authorized-action")
         }
+    }
+
+    // A single one-time SD-JWT credential that is still valid: the fixture's exp is moved into the future.
+    private func storeOneTimeSdJwt(in storage: SwiftDataStorageService) async throws -> WalletStorage.Document {
+        let options = CredentialOptions(credentialPolicy: .oneTimeUse, batchSize: 1)
+        let keyOptions = KeyOptions(secureAreaName: KeyAttestationTestSecureArea.name)
+        let request = try IssueRequest(credentialOptions: options, keyOptions: keyOptions)
+        _ = try await request.createKeyBatch()
+
+        let fixture = try #require(Data(name: "sjwt-pid-python", ext: "txt", from: Bundle.module))
+        var parts = String(decoding: fixture, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "~")
+        var jwt = parts[0].components(separatedBy: ".")
+        let payloadData = try #require(Data(base64URLEncoded: jwt[1]))
+        var payload = try #require(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
+        payload["exp"] = Int(Date(timeIntervalSinceNow: 3600).timeIntervalSince1970)
+        jwt[1] = try JSONSerialization.data(withJSONObject: payload).base64URLEncodedString()
+        parts[0] = jwt.joined(separator: ".")
+        let docKeyInfo = DocKeyInfo(secureAreaName: request.secureAreaName, batchSize: 1, credentialPolicy: .oneTimeUse)
+        let document = WalletStorage.Document(id: request.id, docType: "urn:eudi:pid:1", docDataFormat: .sdjwt, data: Data(parts.joined(separator: "~").utf8),
+            docKeyInfo: docKeyInfo.toData(), createdAt: .now, metadata: nil, displayName: nil, status: .issued)
+        try await storage.saveDocument(document, batch: [document], allowOverwrite: false)
+        return document
     }
 
     private func storeOneTimeMdoc(in storage: SwiftDataStorageService, keyBatchSize: Int) async throws -> WalletStorage.Document {
