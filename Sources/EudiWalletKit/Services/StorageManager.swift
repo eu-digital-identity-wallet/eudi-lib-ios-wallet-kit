@@ -215,12 +215,12 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 		return DocClaimsModel(configuration: configuration)
 	}
 
-	public func getDocIdsToPresentInfo(documents: [WalletStorage.Document]? = nil) async throws -> [String: DocPresentInfo] {
+	public func getDocIdsToPresentInfo(documents: [WalletStorage.Document]? = nil, includingIds: Set<String> = []) async throws -> [String: DocPresentInfo] {
 		let docs = if let documents { documents } else { try? await storageService.loadDocuments(status: .issued) }
 		let dictValues = await docModels.asyncCompactMap { m -> (String, DocPresentInfo)? in
 			guard let doc = docs?.first(where: { $0.id == m.id }), let dki = DocKeyInfo(from: doc.docKeyInfo) else { return nil }
 			guard let usage = try? await Self.getCredentialsUsageCount(id: m.id, secureAreaName: dki.secureAreaName, docKeyInfo: dki),
-				usage.remaining > 0 else { return nil }
+				usage.remaining > 0 || includingIds.contains(m.id) else { return nil }
 			let docTypedData: DocTypedData? = switch m.docDataFormat {
 				case .cbor: if let iss = try? IssuerSigned(data: doc.data.bytes) { .msoMdoc(iss) } else { nil }
 				case .sdjwt: if let serString = String(data: doc.data, encoding: .utf8), let sd = try? CompactParser().getSignedSdJwt(serialisedString: serString) { .sdJwt(sd) } else { nil }

@@ -74,6 +74,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	public var zkSystemRepository: ZkSystemRepository?
 	/// Local authentication context reused by wallet operations.
 	public var localAuthenticationContext = ThreadSafeAuthContext()
+	/// Whether an OpenID4VP presentation offers a document with no usable credential left, so that it can be renewed after consent.
+	public var keepsDocumentNeedingRenewal: (@Sendable (WalletStorage.Document) async -> Bool)?
 
 	/// Initialize a wallet instance using a configuration object.
 	/// - Parameters:
@@ -723,6 +725,11 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///   - docType: docType of documents to present (optional)
 	/// - Returns: An ``InitializeTransferData`` instance that can be used to initialize a presentation service
 	public func prepareServiceDataParameters(format: DocDataFormat? = nil) async throws -> (InitializeTransferData, [WalletStorage.Document]) {
+		let (parameters, docs, _) = try await prepareServiceDataParameters(format: format, keepsDocumentNeedingRenewal: nil)
+		return (parameters, docs)
+	}
+
+	func prepareServiceDataParameters(format: DocDataFormat?, keepsDocumentNeedingRenewal: (@Sendable (WalletStorage.Document) async -> Bool)?) async throws -> (InitializeTransferData, [WalletStorage.Document], Set<WalletStorage.Document.ID>) {
 		var parameters: InitializeTransferData
 		guard var docs = try await storage.storageService.loadDocuments(status: .issued), docs.count > 0 else {
 			// TODO: localizationKey is kept for backward compatibility — clients can migrate to use `code` instead
@@ -733,17 +740,25 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		var docKeyInfos = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.docKeyInfo))
 		var docData = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.doc))
 		var documentKeyIndexes = docData.mapValues { _ in 0 }
+		var idsNeedingRenewal = Set<WalletStorage.Document.ID>()
+		// A kept document has its stored data for matching and no key index, so it is never signed with.
+		func keep(_ doc: WalletStorage.Document) async -> Bool {
+			guard let keepsDocumentNeedingRenewal, await keepsDocumentNeedingRenewal(doc) else { return false }
+			idsNeedingRenewal.insert(doc.id)
+			documentKeyIndexes[doc.id] = nil
+			return true
+		}
 		for doc0 in docs {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
 			if let validUntil = storage.getDocumentModel(id: doc0.id)?.validUntil, validUntil < .now {
-				docKeyInfos[doc0.id] = nil
+				if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
 				continue
 			}
 			guard kbi.batchSize > 1 else {
 				if let usedCount = kbi.usedCounts.first, kbi.credentialPolicy != .oneTimeUse || usedCount == 0 { continue }
-				docKeyInfos[doc0.id] = nil
+				if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
 				continue
 			}
 			if let documentModel = storage.getDocumentModel(id: doc0.id), documentModel.validUntil.map({ $0 < .now }) ?? true {
@@ -751,6 +766,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 				continue
 			}
 			let doc = try await storage.storageService.loadDocument(id: doc0.id, status: .issued)
+			if doc == nil, await keep(doc0) { continue }
 			docData[doc0.id] = doc?.data
 			documentKeyIndexes[doc0.id] = doc?.keyIndex
 		}
@@ -766,7 +782,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let dataFormats = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.fmt))
 		let deviceAuthMethod = eudiWalletConfig.deviceAuthMethod.rawValue
 		parameters = InitializeTransferData(dataFormats: dataFormats, documentData: docData, documentKeyIndexes: documentKeyIndexes, docMetadata: docMetadata, docDisplayNames: docDisplayNames, docKeyInfos: docKeyInfos, trustValidator: trustConfig.accessTrustManager, deviceAuthMethod: deviceAuthMethod, idsToDocTypes: idsToDocTypes, hashingAlgs: jwtHashingAlgs, bleTransferMode: bleTransferMode, zkSystemRepository: zkSystemRepository)
-		return (parameters, docs)
+		return (parameters, docs, idsNeedingRenewal)
 	}
 
 	/// Begin attestation presentation to a verifier
@@ -777,8 +793,9 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	public func beginPresentation(flow: FlowType, sessionTransactionLogger: (any TransactionLogger)? = nil) async -> PresentationSession {
 		do {
 			localAuthenticationContext = ThreadSafeAuthContext()
-			let (parameters, documents) = try await prepareServiceDataParameters(format: flow == .ble ? .cbor : nil)
-			let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents)
+			let keepsNeedingRenewal: (@Sendable (WalletStorage.Document) async -> Bool)? = if case .openid4vp = flow { keepsDocumentNeedingRenewal } else { nil }
+			let (parameters, documents, idsNeedingRenewal) = try await prepareServiceDataParameters(format: flow == .ble ? .cbor : nil, keepsDocumentNeedingRenewal: keepsNeedingRenewal)
+			let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal)
 			let mergedTransactionLogger = sessionTransactionLogger ?? transactionLogger
 			let storageService = storage.storageService
 			switch flow {
@@ -794,7 +811,9 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					parameters: parameters, qrCode: qrCode, openID4VpConfig: self.openID4VpConfig, networking: networkingVp,
 					trustConfig: trustConfig, wrpRegistrationValidator: wrpRegistrationValidator, docTypeDisplayNames: docTypeDisplayNames, deviceAlgorithm: eudiWalletConfig.deviceAlgorithm
 				)
-				return PresentationSession(presentationService: openIdSvc, storageManager: storage, storageService: storageService, docIdToPresentInfo: docIdToPresentInfo, documentKeyIndexes: parameters.documentKeyIndexes, userAuthenticationRequired: eudiWalletConfig.userAuthenticationRequired, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
+				let session = PresentationSession(presentationService: openIdSvc, storageManager: storage, storageService: storageService, docIdToPresentInfo: docIdToPresentInfo, documentKeyIndexes: parameters.documentKeyIndexes, userAuthenticationRequired: eudiWalletConfig.userAuthenticationRequired, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
+				session.documentIdsNeedingRenewal = idsNeedingRenewal
+				return session
 			default:
 				let fallbackError = WalletError(description: "Use beginPresentation(service:)", code: .internalError)
 				let faultService = FaultPresentationService(error: fallbackError)
@@ -805,6 +824,19 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			let mergedTransactionLogger = sessionTransactionLogger ?? transactionLogger
 			return PresentationSession(presentationService: faultService, storageManager: storage, storageService: storage.storageService, docIdToPresentInfo: [:], documentKeyIndexes: [:], userAuthenticationRequired: false, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
 		}
+	}
+
+	/// Match the session's request again after documents in ``PresentationSession/documentIdsNeedingRenewal`` were renewed, without fetching it again.
+	public func continuePresentation(_ session: PresentationSession) async throws -> [UserRequestInfo] {
+		guard let service = session.presentationService as? OpenId4VpService else {
+			throw WalletError(description: "Only an OpenID4VP presentation can continue after renewal", code: .internalError)
+		}
+		let (parameters, documents, idsNeedingRenewal) = try await prepareServiceDataParameters(format: nil, keepsDocumentNeedingRenewal: keepsDocumentNeedingRenewal)
+		let requests = try await service.matchRequestAgain(with: parameters)
+		session.docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal)
+		session.documentKeyIndexes = parameters.documentKeyIndexes
+		session.documentIdsNeedingRenewal = idsNeedingRenewal
+		return requests
 	}
 
 	/// Begin attestation presentation to a verifier

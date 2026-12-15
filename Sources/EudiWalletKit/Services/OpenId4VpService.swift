@@ -41,7 +41,7 @@ import struct OpenID4VP.PolicyViolation
 public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	public var status: TransferStatus = .initialized
 	var openid4VPlink: String
-	let transferInfo: InitializeTransferInfo
+	var transferInfo: InitializeTransferInfo
 	/// COSE algorithm used for mdoc device signatures
 	public let deviceAlgorithm: Cose.VerifyAlgorithm
 	// map of document-id to IssuerSigned
@@ -280,6 +280,26 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			state: request.state, clientId: resolved.client.id, responseEncryptionSpecification: request.responseEncryptionSpecification)
 		do { _ = try await openId4Vp.dispatch(error: error, details: details) }
 		catch { logger.error("Failed to dispatch error response", metadata: ["error": "\(error.localizedDescription, sensitivity: .sensitive)"]) }
+	}
+
+	/// Match the received request again with new transfer data, for example after documents were renewed.
+	func matchRequestAgain(with parameters: InitializeTransferData) async throws -> [UserRequestInfo] {
+		guard let resolved = resolvedRequestData else {
+			throw WalletError(description: "No presentation request to match", code: .internalError)
+		}
+		try beginRequestOperation()
+		defer { endRequestOperation() }
+		let previousKeys = transferInfo.privateKeyObjects
+		transferInfo = try await parameters.toInitializeTransferInfo()
+		let changedKeys = Set(previousKeys.keys).union(transferInfo.privateKeyObjects.keys)
+			.filter { previousKeys[$0]?.index != transferInfo.privateKeyObjects[$0]?.index }
+		unlockedDocumentIds.subtract(changedKeys)
+		for id in changedKeys { unlockData?[id] = nil }
+		formatsRequested = nil
+		dcqlQueryable = nil
+		docsCbor = nil
+		docsSdJwt = nil
+		return try await handleRequestData(resolved)
 	}
 
 	func dispatchUnsatisfiableRequest() async {

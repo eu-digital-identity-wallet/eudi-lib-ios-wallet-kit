@@ -54,6 +54,8 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	public var docIdToPresentInfo: [Document.ID: DocPresentInfo]!
 	// map of document id to key index to use
 	public var documentKeyIndexes: [Document.ID: Int]
+	/// Documents offered without a usable credential. They must be renewed before a response includes them.
+	public internal(set) var documentIdsNeedingRenewal = Set<Document.ID>()
 	/// User authentication required
 	public var userAuthenticationRequired: Bool
 	/// Local authentication context owned by the wallet and reused for every device-key operation.
@@ -253,6 +255,9 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	///   - onCancel: Action to perform if the user cancels the biometric authentication
 	///   - onSuccess: Callback invoked on successful response with an optional redirect URL
 	public func sendResponse(userAccepted: Bool, itemsToSend: RequestItems, deviceNameSpacesToSend: RequestDeviceNameSpaces? = nil, requestName: String? = nil, onCancel: (() -> Void)? = nil, onSuccess: (@Sendable (URL?) -> Void)? = nil) async throws {
+		if userAccepted, !documentIdsNeedingRenewal.isDisjoint(with: itemsToSend.keys) {
+			throw WalletError(description: "A selected document must be renewed before it is presented", code: .documentNeedsRenewal)
+		}
 		do {
 			if presentationService is OpenId4VpService {
 				let authentication = await MainActor.run { readerAuthenticationStatus }
