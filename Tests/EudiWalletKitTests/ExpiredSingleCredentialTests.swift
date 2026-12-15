@@ -24,6 +24,24 @@ struct ExpiredSingleCredentialTests {
         #expect(parameters.documentData[valid.id] != nil)
     }
 
+    @Test("Presentation loads missing models and refreshes them when an issued ID changes")
+    func refreshesIssuedModels() async throws {
+        let storage = ExpiryTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let valid = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(3600))
+        await storage.set([valid])
+        _ = try await wallet.prepareServiceDataParameters()
+        let model = try #require(wallet.storage.getDocumentModel(id: valid.id))
+        _ = try await wallet.prepareServiceDataParameters()
+        #expect(wallet.storage.getDocumentModel(id: valid.id) === model)
+
+        let expired = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(-3600))
+        await storage.set([expired])
+        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+        #expect(wallet.storage.docModels.map(\.id) == [expired.id])
+        #expect(parameters.documentData[expired.id] == nil)
+    }
+
     private func makeWallet(storage: ExpiryTestStorage) throws -> EudiWallet {
         SecureAreaRegistry.shared.register(secureArea: ExpiryTestSecureArea.shared)
         #if canImport(EudiEtsi1196x2)
