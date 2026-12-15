@@ -50,7 +50,9 @@ struct WalletEntryCoverageTests {
         let consumedBatch = try await secureArea.getKeyBatchInfo(id: document.id)
         #expect(consumedBatch.usedCounts == [1])
 
-        let (after, storedDocuments) = try await wallet.prepareServiceDataParameters()
+        let (after, candidates) = try await wallet.prepareServiceDataParameters()
+        #expect(candidates.isEmpty)
+        let storedDocuments = try await storage.loadDocuments(status: .issued) ?? []
         #expect(storedDocuments.map(\.id) == [document.id])
         #expect(after.documentData[document.id] == nil)
         #expect(!after.docKeyInfos.keys.contains(document.id))
