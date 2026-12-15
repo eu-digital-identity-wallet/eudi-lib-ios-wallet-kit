@@ -530,15 +530,14 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			}
 		}
 		if docsCbor == nil, parts.contains(where: { transferInfo.dataFormats[$0.docId] == .cbor }) { makeCborDocs() }
-		// Start the presentation of all documents together. A secure area that asks the user
-		// for each signature can then ask one time for all the documents.
-		let deviceNameSpaces = deviceNameSpacesToSend
+		// Make all presentations at the same time. A secure area that asks the user
+		// to approve each signature can then ask one time for all of them.
 		let prepared: [PreparedPresentation?]
 		do {
 			prepared = try await withThrowingTaskGroup(of: (Int, PreparedPresentation?).self) { group in
 				for (index, part) in parts.enumerated() {
 					group.addTask {
-						(index, try await self.preparePresentation(part, deviceNameSpacesToSend: deviceNameSpaces, authenticationContext: authenticationContext))
+						(index, try await self.preparePresentation(part, deviceNameSpacesToSend: deviceNameSpacesToSend, authenticationContext: authenticationContext))
 					}
 				}
 				var results = [PreparedPresentation?](repeating: nil, count: parts.count)
@@ -546,7 +545,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 				return results
 			}
 		} catch let error as MdocTransactionDataFailure {
-			// Report the first failure one time, as the loop over the documents did.
+			// Send the error to the verifier one time.
 			await dispatchRequestError(ValidationError.invalidTransactionData(error.walletError.localizedDescription), resolved: resolved)
 			throw error.walletError
 		}
@@ -572,7 +571,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	}
 
 	/// One document and one query of a response.
-	struct PresentationPart: Sendable {
+	private struct PresentationPart: Sendable {
 		let docId: String
 		let docType: String
 		let nsItems: [NameSpace: [RequestItem]]
@@ -580,13 +579,13 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		let transactions: [PresentationTransactionData]
 	}
 
-	/// An mdoc presentation failed because of its transaction data. The caller reports it to the verifier one time.
-	struct MdocTransactionDataFailure: Error {
+	/// The transaction data of an mdoc is not valid.
+	private struct MdocTransactionDataFailure: Error {
 		let walletError: WalletError
 	}
 
-	/// The verifiable presentation of one ``PresentationPart``.
-	struct PreparedPresentation: Sendable {
+	/// The presentation of one ``PresentationPart``.
+	private struct PreparedPresentation: Sendable {
 		let queryId: String
 		let docId: String
 		let presentation: VerifiablePresentation
@@ -596,8 +595,8 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		let isPrepared: Bool
 	}
 
-	/// Makes the verifiable presentation of one document for one query. Returns nil when the document cannot be presented.
-	fileprivate func preparePresentation(_ part: PresentationPart, deviceNameSpacesToSend: RequestDeviceNameSpaces?,
+	/// Makes the presentation of one document for one query. Returns nil if the wallet cannot present the document.
+	private func preparePresentation(_ part: PresentationPart, deviceNameSpacesToSend: RequestDeviceNameSpaces?,
 		authenticationContext: ThreadSafeAuthContext) async throws -> PreparedPresentation? {
 		let docId = part.docId
 		if transferInfo.dataFormats[docId] == .cbor {
