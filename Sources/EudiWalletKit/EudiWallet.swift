@@ -741,7 +741,11 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
-			if storage.getDocumentModel(id: doc0.id)?.validUntil.map({ $0 < .now }) ?? true {
+			let hasValidExpiry = await MainActor.run {
+				guard let validUntil = self.storage.getDocumentModel(id: doc0.id)?.validUntil else { return false }
+				return validUntil >= .now
+			}
+			guard hasValidExpiry else {
 				docKeyInfos[doc0.id] = nil
 				continue
 			}
@@ -752,10 +756,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					continue
 				}
 				// if the batch size is 1 and the credential policy allows usage, we can continue to use the single credential
-				continue
-			}
-			if let documentModel = storage.getDocumentModel(id: doc0.id), documentModel.validUntil.map({ $0 < .now }) ?? true {
-				docKeyInfos[doc0.id] = nil
 				continue
 			}
 			// select the appropriate credential and key index.
