@@ -25,6 +25,14 @@ import struct OpenID4VCI.PolicyViolation
 
 /// Validates the WRP registration certificate (WRPRC) of a credential issuer during OpenID4VCI issuance.
 public actor WrpVciRegistrationValidator {
+	static func decodeWrprc(_ wrprcData: Data) throws -> WrpRegistrationPolicy {
+		try WrpRegistrationCertificateValidator.decodeWrprc(wrprcData)
+	}
+
+	static func validateWrprcCore(_ trustConfig: TrustConfiguration, wrpac: Certificate?, wrprcData: Data, statusCheck: WrprcStatusCheck = makeWrprcStatusCheck()) async throws -> (WrpRegistrationPolicy, [RegistrationPolicyViolation]) {
+		try await WrpRegistrationCertificateValidator.validateWrprcCore(trustConfig, wrpac: wrpac, wrprcData: wrprcData, statusCheck: statusCheck)
+	}
+
 	private let statusCheck: WrprcStatusCheck
 	/// Trust configuration used to validate the issuer registration certificate.
 	public let trustConfig: TrustConfiguration
@@ -70,8 +78,8 @@ public actor WrpVciRegistrationValidator {
 			}
 			let wrprcData = SerializedRegistrationCertificate.decode(wrprc)
 			guard let wrprcData else { throw WalletError(description: "WRPRC cannot be decoded", code: .invalidWrprc) }
-			wrpVciRegistrationPolicy = try? WrpRegistrationCertificateValidator.decodeWrprc(wrprcData)
-			let (policy, warns) = try await WrpRegistrationCertificateValidator.validateWrprcCore(trustConfig, wrpac: wrpacCertificate, wrprcData: wrprcData, statusCheck: statusCheck)
+			wrpVciRegistrationPolicy = try? Self.decodeWrprc(wrprcData)
+			let (policy, warns) = try await Self.validateWrprcCore(trustConfig, wrpac: wrpacCertificate, wrprcData: wrprcData, statusCheck: statusCheck)
 			wrpVciRegistrationPolicy = policy
 			wrpVciWarnings[""] = warns
 			var vciNotCoveredWarnings = [String: [RegistrationPolicyViolation]]()

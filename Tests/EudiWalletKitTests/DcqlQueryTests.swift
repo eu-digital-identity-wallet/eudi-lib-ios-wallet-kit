@@ -41,6 +41,13 @@ import enum OpenID4VP.ClaimPathElement
 
 struct DcqlQueryTests {
 
+	@Test func vctDocumentTypeCompatibility() {
+		let vct = "urn:eudi:pid:1"
+		#expect(OpenId4VpUtils.vctToDocType(vct) == "eudi.pid.1")
+		#expect(OpenId4VpUtils.vctToDocTypeMatch(vct, "eudi.pid"))
+		#expect(!OpenId4VpUtils.vctToDocTypeMatch(vct, "eudi.mdl"))
+	}
+
 	fileprivate func getMdocClaims(_ namespace: String, _ claimTypes: [String]) -> [ClaimPath] {
 		claimTypes.map { claimType in ClaimPath([.claim(name: namespace), .claim(name: claimType)])
 		}
@@ -1273,7 +1280,7 @@ struct DcqlQueryTests {
 		#expect(warnings.count == 1, "Should have one option key with violations")
 		let violations = warnings["option1"]
 		#expect(violations?.count == 1)
-		let portraitPath = MdocDataModel18013.ClaimPath([.claim(name: "org.iso.18013.5.1"), .claim(name: "portrait")])
+		let portraitPath = ClaimPath([.claim(name: "org.iso.18013.5.1"), .claim(name: "portrait")])
 		#expect(violations?.first?.reason == .overAskedClaims(docType: selection.docType, claims: [portraitPath]))
 		#expect(violations?.first?.message.contains("portrait") == true)
 	}
