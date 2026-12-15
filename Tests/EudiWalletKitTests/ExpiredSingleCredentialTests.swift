@@ -1,0 +1,91 @@
+import Foundation
+import CryptoKit
+import Testing
+import MdocDataModel18013
+import MdocDataTransfer18013
+import MdocSecurity18013
+import WalletStorage
+@testable import EudiWalletKit
+
+@Suite("Expiry of single-credential documents in a presentation", .serialized)
+struct ExpiredSingleCredentialTests {
+    @Test("An expired document with a single credential is not offered for presentation", arguments: [CredentialPolicy.rotateUse, .oneTimeUse])
+    func dropsExpiredSingleCredential(policy: CredentialPolicy) async throws {
+        let storage = ExpiryTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let expired = try await makeDocument(policy: policy, expiresAt: Date(timeIntervalSinceNow: -3600))
+        let valid = try await makeDocument(policy: policy, expiresAt: Date(timeIntervalSinceNow: 3600))
+        await storage.set([expired, valid])
+        try await wallet.loadAllDocuments()
+
+        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+        #expect(parameters.documentData[expired.id] == nil)
+        #expect(parameters.docKeyInfos[expired.id] == nil)
+        #expect(parameters.documentData[valid.id] != nil)
+    }
+
+    private func makeWallet(storage: ExpiryTestStorage) throws -> EudiWallet {
+        SecureAreaRegistry.shared.register(secureArea: ExpiryTestSecureArea.shared)
+        #if canImport(EudiEtsi1196x2)
+        let trust = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+        #else
+        let trust = TrustConfiguration(rootIaca: [])
+        #endif
+        return try EudiWallet(eudiWalletConfig: EudiWalletConfiguration(serviceName: "expiry-\(UUID().uuidString)"), trustConfig: trust, storageService: storage)
+    }
+
+    // A stored SD-JWT PID from the fixture with one credential, expiring at the given time.
+    private func makeDocument(policy: CredentialPolicy, expiresAt: Date) async throws -> WalletStorage.Document {
+        let id = UUID().uuidString
+        _ = try await ExpiryTestSecureArea.shared.createKeyBatch(id: id, credentialOptions: .init(credentialPolicy: policy, batchSize: 1), keyOptions: .init(curve: .P256))
+        let source = try #require(Data(name: "sjwt-pid-python", ext: "txt", from: Bundle.module))
+        var parts = String(decoding: source, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "~")
+        var jwt = parts[0].components(separatedBy: ".")
+        let payloadData = try #require(Data(base64URLEncoded: jwt[1]))
+        var payload = try #require(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
+        payload["exp"] = Int(expiresAt.timeIntervalSince1970)
+        jwt[1] = try JSONSerialization.data(withJSONObject: payload).base64URLEncodedString()
+        parts[0] = jwt.joined(separator: ".")
+        let keyInfo = DocKeyInfo(secureAreaName: ExpiryTestSecureArea.name, batchSize: 1, credentialPolicy: policy).toData()
+        return WalletStorage.Document(id: id, docType: "urn:eudi:pid:1", docDataFormat: .sdjwt, data: Data(parts.joined(separator: "~").utf8),
+            docKeyInfo: keyInfo, createdAt: Date(), metadata: nil, displayName: nil, status: .issued)
+    }
+}
+
+private actor ExpiryTestStorage: DataStorageService {
+    private var documents = [WalletStorage.Document]()
+    func set(_ documents: [WalletStorage.Document]) { self.documents = documents }
+    func loadDocument(id: String, status: DocumentStatus) async throws -> WalletStorage.Document? {
+        status == .issued ? documents.first { $0.id == id } : nil
+    }
+    func loadDocumentMetadata(id: String, status: DocumentStatus) async throws -> DocMetadata? { nil }
+    func loadDocuments(status: DocumentStatus) async throws -> [WalletStorage.Document]? { status == .issued ? documents : [] }
+    func saveDocument(_ document: WalletStorage.Document, batch: [WalletStorage.Document]?, allowOverwrite: Bool) async throws {}
+    func deleteDocument(id: String, status: DocumentStatus) async throws {}
+    func deleteDocuments(status: DocumentStatus) async throws {}
+    func deleteDocumentCredential(id: String, index: Int) async throws {}
+}
+
+private actor ExpiryTestSecureArea: SecureArea {
+    static let name = "ExpiryTest"
+    static let supportedEcCurves: [CoseEcCurve] = [.P256]
+    static let shared = ExpiryTestSecureArea(storage: InMemorySecureKeyStorage())
+    private let base: SoftwareSecureArea
+
+    init(storage: any SecureKeyStorage) { base = .create(storage: storage) }
+    nonisolated static func create(storage: any SecureKeyStorage) -> Self { .init(storage: storage) }
+
+    func createKeyBatch(id: String, credentialOptions: CredentialOptions, keyOptions: KeyOptions?) async throws -> [CoseKey] {
+        try await base.createKeyBatch(id: id, credentialOptions: credentialOptions, keyOptions: keyOptions)
+    }
+    func getPublicKey(id: String, index: Int, curve: CoseEcCurve) async throws -> CoseKey { try await base.getPublicKey(id: id, index: index, curve: curve) }
+    func deleteKeyBatch(id: String, startIndex: Int, batchSize: Int) async throws { try await base.deleteKeyBatch(id: id, startIndex: startIndex, batchSize: batchSize) }
+    func deleteKeyInfo(id: String) async throws { try await base.deleteKeyInfo(id: id) }
+    func signature(id: String, index: Int, algorithm: SigningAlgorithm, dataToSign: Data, unlockData: Data?, authenticationContext: ThreadSafeAuthContext) async throws -> Data {
+        try await base.signature(id: id, index: index, algorithm: algorithm, dataToSign: dataToSign, unlockData: unlockData, authenticationContext: authenticationContext)
+    }
+    func keyAgreement(id: String, index: Int, publicKey: CoseKey, unlockData: Data?, authenticationContext: ThreadSafeAuthContext) async throws -> SharedSecret {
+        try await base.keyAgreement(id: id, index: index, publicKey: publicKey, unlockData: unlockData, authenticationContext: authenticationContext)
+    }
+    func getStorage() async -> any SecureKeyStorage { await base.getStorage() }
+}
