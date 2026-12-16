@@ -348,7 +348,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 			}
 		guard let index else { throw WalletError(description: "Document to delete \(id) not found", code: .storageError) }
 		do {
-			try await storageService.deleteDocument(id: id, status: status)
+			// A pending document is kept in memory only.
+			if status != .pending { try await storageService.deleteDocument(id: id, status: status) }
 			if status == .issued {
 				_ = await MainActor.run { docModels.remove(at: index) }
 			}
