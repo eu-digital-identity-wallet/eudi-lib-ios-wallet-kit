@@ -1,15 +1,41 @@
 # CodeQL advanced setup for this repository.
 # Replaces GitHub's "default setup" code scanning (languages: swift,
-# actions, ruby), which runs Swift analysis on a GitHub-managed macOS
-# runner whose Swift toolchain (6.3.3) is older than this package's
-# declared swift-tools-version (6.4) in Package.swift, causing
-# `swift build` to fail during the CodeQL autobuild step with:
-#   error: package 'eudi-lib-ios-wallet-kit' is using Swift tools version
-#   6.4.0 but the installed version is 6.3.3
-# Advanced setup lets us pin an Xcode/Swift toolchain new enough to build
-# the package (matching the toolchain already used by swift.yml), while
-# the actions and ruby languages don't require a build and run on
-# ubuntu-latest with build-mode: none.
+# actions, ruby).
+#
+# Swift analysis is currently DISABLED (see commented-out matrix entry
+# below). Root cause history:
+#
+# 1. The GitHub-hosted macOS runner's Swift toolchain (6.3.3) was older
+#    than this package's declared swift-tools-version (6.4) in
+#    Package.swift, so `swift build` failed during the CodeQL autobuild
+#    step with:
+#      error: package 'eudi-lib-ios-wallet-kit' is using Swift tools
+#      version 6.4.0 but the installed version is 6.3.3
+#    This was addressed by pinning a newer Xcode via
+#    maxim-lobanov/setup-xcode (matching swift.yml).
+#
+# 2. After fixing (1), analysis on the `xcode-27` runner failed with:
+#      posix_spawn error: Bad CPU type in executable (86)
+#    on /usr/bin/sandbox-exec. This is NOT a missing-Rosetta problem.
+#    Per GitHub's official changelog (2026-10-19, "CodeQL changes for
+#    macOS 27, Xcode 27, and Swift 6.4":
+#    https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/):
+#      - Starting with macOS 27 / Xcode 27, Apple no longer ships an
+#        x86_64 slice in some system binaries CodeQL's tracer depends
+#        on, so traced extraction (C/C++, C#, Go, Java, Kotlin, Swift)
+#        is NOT supported on Xcode 27, with or without Rosetta 2
+#        installed.
+#      - CodeQL does not support Swift 6.4 on ANY platform.
+#    So Swift scanning cannot work here until both:
+#      a) Package.swift's swift-tools-version is downgraded to <= 6.3.x,
+#         AND
+#      b) the workflow pins Xcode <= 26.x (e.g. xcode-version: '26.x')
+#         instead of 'latest' / xcode-27.
+#    Until a decision is made on (a), the swift matrix entry is kept
+#    commented out below for reference.
+#
+# actions and ruby don't require a build and run on ubuntu-latest with
+# build-mode: none.
 name: "CodeQL"
 
 on:
@@ -35,9 +61,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - language: swift
-            build-mode: autobuild
-            os: xcode-27
+          # Swift is disabled for now - see header comment above.
+          # Re-enable only after:
+          #   1) downgrading swift-tools-version in Package.swift to <= 6.3.x
+          #   2) pinning xcode-version below to <= 26.x (not 'latest')
+          # - language: swift
+          #   build-mode: autobuild
+          #   os: xcode-27
           - language: actions
             build-mode: none
             os: ubuntu-latest
@@ -49,28 +79,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure Rosetta 2 is installed (Apple Silicon)
-        if: matrix.language == 'swift'
-        run: |
-          set -e
-          arch_name="$(uname -m)"
-          echo "Runner architecture: $arch_name"
-          if [ "$arch_name" = "arm64" ]; then
-            if arch -x86_64 /usr/bin/true 2>/dev/null; then
-              echo "Rosetta 2 already installed."
-            else
-              echo "Rosetta 2 not installed, attempting install..."
-              sudo softwareupdate --install-rosetta --agree-to-license
-            fi
-          else
-            echo "Not arm64, skipping Rosetta check."
-          fi
-
-      - name: Set up Xcode
-        if: matrix.language == 'swift'
-        uses: maxim-lobanov/setup-xcode@v1.7.0
-        with:
-          xcode-version: latest
+      # - name: Set up Xcode
+      #   if: matrix.language == 'swift'
+      #   uses: maxim-lobanov/setup-xcode@v1.7.0
+      #   with:
+      #     xcode-version: '26.x' # must be <= 26.x, see header comment
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
