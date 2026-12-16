@@ -64,13 +64,22 @@ jobs:
           # TEMPORARY: swift re-enabled only to run the Xcode-version
           # diagnostic step below (see "Debug" step). CodeQL init/analyze
           # are skipped for swift (via `if: matrix.language != 'swift'`)
-          # until we confirm whether Xcode <= 26.x is available on this
-          # runner. Remove this entry (or restore the full swift job)
-          # once the diagnostic result is known - see header comment
-          # above for the full swift re-enable checklist.
+          # until we confirm whether Xcode <= 26.x is available.
+          #
+          # os is temporarily set to the GitHub-hosted macos-15 runner
+          # (instead of the custom xcode-27 self-hosted runner) to check
+          # whether GitHub-hosted runners still ship Xcode 26.x, since
+          # the self-hosted xcode-27 runner was confirmed to only have
+          # Xcode 27.0/27.0.0/27.1/27.1.0/27.2/27.2.0 installed (no 26.x
+          # available at all on that runner).
+          #
+          # Remove this entry (or restore the full swift job, pointing
+          # os back at the appropriate runner) once the diagnostic
+          # result is known - see header comment above for the full
+          # swift re-enable checklist.
           - language: swift
             build-mode: autobuild
-            os: xcode-27
+            os: macos-15
           - language: actions
             build-mode: none
             os: ubuntu-latest
