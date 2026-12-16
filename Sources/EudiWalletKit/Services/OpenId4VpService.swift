@@ -530,8 +530,8 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			}
 		}
 		if docsCbor == nil, parts.contains(where: { transferInfo.dataFormats[$0.docId] == .cbor }) { makeCborDocs() }
-		// Make all presentations at the same time. A secure area that asks the user
-		// to approve each signature can then ask one time for all of them.
+		// Make all presentations at the same time. A secure area can then ask the user
+		// one time for all the signatures.
 		let prepared: [PreparedPresentation?]
 		do {
 			prepared = try await withThrowingTaskGroup(of: (Int, PreparedPresentation?).self) { group in
