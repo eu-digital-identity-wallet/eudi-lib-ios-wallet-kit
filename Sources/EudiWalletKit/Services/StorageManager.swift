@@ -266,17 +266,21 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 	@discardableResult public func loadDocuments(status: WalletStorage.DocumentStatus, uiCulture: String?) async throws -> [WalletStorage.Document]?  {
 		do {
 			guard let docs = try await storageService.loadDocuments(status: status) else { return nil }
-			let docs2 = docs.map { document in
-				let displayName = document.getDisplayName(uiCulture)
-				return WalletStorage.Document(id: document.id, docType: document.docType, docDataFormat: document.docDataFormat, data: document.data, docKeyInfo: document.docKeyInfo, createdAt: document.createdAt, modifiedAt: document.modifiedAt, metadata: document.metadata, displayName: displayName, status: document.status)
-			}
-			await refreshDocModels(docs2, uiCulture: uiCulture, docStatus: status)
-			await refreshPublishedVars()
+			await loadDocumentModels(docs, status: status, uiCulture: uiCulture)
 			return docs
 		} catch {
 			await setError(error)
 			throw error
 		}
+	}
+
+	func loadDocumentModels(_ docs: [WalletStorage.Document], status: WalletStorage.DocumentStatus, uiCulture: String?) async {
+		let localizedDocs = docs.map { document in
+			let displayName = document.getDisplayName(uiCulture)
+			return WalletStorage.Document(id: document.id, docType: document.docType, docDataFormat: document.docDataFormat, data: document.data, docKeyInfo: document.docKeyInfo, createdAt: document.createdAt, modifiedAt: document.modifiedAt, metadata: document.metadata, displayName: displayName, status: document.status)
+		}
+		await refreshDocModels(localizedDocs, uiCulture: uiCulture, docStatus: status)
+		await refreshPublishedVars()
 	}
 
 	/// Load a document from storage
@@ -347,7 +351,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 			}
 		guard let index else { throw WalletError(description: "Document to delete \(id) not found", code: .storageError) }
 		do {
-			try await storageService.deleteDocument(id: id, status: status)
+			// A pending document is kept in memory only.
+			if status != .pending { try await storageService.deleteDocument(id: id, status: status) }
 			if status == .issued {
 				_ = await MainActor.run { docModels.remove(at: index) }
 			}

@@ -1,3 +1,7 @@
+## Unreleased
+
+- `deleteDocument(id:status:)` removes a pending document, which is kept in memory only, without calling the storage service. Deleting pending documents no longer logs a `credentialDeletion` transaction.
+
 ## v1.3.2
 
 - Raise `.reissuanceConfigurationMismatch` instead of `.unsupportedCredentialConfiguration` when the issuer's credential configuration no longer carries the document's format and type, so a caller can tell that refusal from the proof type check in `initSecurityKeys`, which keeps `.unsupportedCredentialConfiguration`. The error's `context` names the configuration and the document on either side of the check.
