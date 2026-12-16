@@ -520,51 +520,41 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		var presentedClaims = [ClaimInfo]()
 		var preparedIds = [String]()
 		var allSelectedClaimsPresented = true
-		// support sd-jwt documents
+		var parts = [PresentationPart]()
 		for (docId, nsItems) in itemsToSend {
 			guard let docType = transferInfo.idsToDocTypes[docId] else { continue }
 			let queryIds = selected.first(where: { $0.credentialId == docId })?.queryIds.map(\.value) ?? []
 			for inputDescrId in queryIds {
 				let assignedTransactions = assignments.filter { $0.documentId == docId && $0.queryId == inputDescrId }.map(\.transaction)
-				if transferInfo.dataFormats[docId] == .cbor {
-					if docsCbor == nil { makeCborDocs() }
-					let itemsToSend1 = Dictionary(uniqueKeysWithValues: [(docId, nsItems)])
-					let vpToken: (VerifiablePresentation, Data, [Data?], [String], [ClaimInfo], Bool)
-					do {
-						vpToken = try await generateCborVpToken(itemsToSend: itemsToSend1, deviceNameSpacesToSend: deviceNameSpacesToSend,
-							transactionDataByDocument: [docId: assignedTransactions], authenticationContext: authenticationContext)
-					} catch let error as WalletError where error.code == .invalidTransactionData {
-						await dispatchRequestError(ValidationError.invalidTransactionData(error.localizedDescription), resolved: resolved)
-						throw error
-					}
-					zkpDocumentIds!.append(contentsOf: vpToken.3)
-					presentedClaims.append(contentsOf: vpToken.4)
-					allSelectedClaimsPresented = allSelectedClaimsPresented && vpToken.5
-					if !vpToken.4.isEmpty { preparedIds.append(docId) }
-					inputToPresentations.append((inputDescrId, docId, vpToken.0))
-				} else if transferInfo.dataFormats[docId] == .sdjwt {
-					let docSigned = docsSdJwt[docId]; let dpk = transferInfo.privateKeyObjects[docId]
-					let docData = transferInfo.documentObjects[docId]
-					guard let docSigned, let docData, let dpk, let items = nsItems.first?.value else { continue }
-					guard let holderPublicJwk = try SdJwtUtils.parseCnfBindingKeys(fromDocumentData: docData).first else { continue }
-					let unlockData = self.unlockData[docId]
-					let keyInfo = try await dpk.secureArea.getKeyBatchInfo(id: docId)
-					let keyInfoCrv = keyInfo.keyOptions?.curve ?? .P256
-					let dsa = keyInfoCrv.defaultSigningAlgorithm
-					let signer = try SecureAreaSigner(secureArea: dpk.secureArea, id: docId, index: dpk.index, publicKey: holderPublicJwk, curve: keyInfoCrv, ecAlgorithm: dsa, unlockData: unlockData, context: authenticationContext)
-					let signAlg = try SecureAreaSigner.getSigningAlgorithm(dsa)
-					let hai = HashingAlgorithmIdentifier(rawValue: transferInfo.hashingAlgs[docId] ?? "") ?? .SHA3256
-					guard let presented = try await OpenId4VpUtils.getSdJwtPresentation(docSigned, hashingAlg: hai.hashingAlgorithm(), signer: signer, signAlg: signAlg, requestItems: items, nonce: vpNonce, aud: vpClientId, transactionData: assignedTransactions, supportedTransactionDataTypes: openID4VpConfig.supportedTransactionDataTypes) else {
-						continue
-					}
-					let disclosedPaths = try presented.recreateClaims().disclosuresPerClaimPath ?? [:]
-					let allClaimsPresent = items.allSatisfy { item in disclosedPaths.keys.contains { path in item.claimPath.contains2(path) } }
-					allSelectedClaimsPresented = allSelectedClaimsPresented && allClaimsPresent
-					presentedClaims.append(contentsOf: try TransactionLogUtils.parsePresentedClaims(presented, docType: docType))
-					preparedIds.append(docId)
-					inputToPresentations.append((inputDescrId, docId, VerifiablePresentation.generic(presented.serialisation)))
-				}
+				parts.append(PresentationPart(docId: docId, docType: docType, nsItems: nsItems, queryId: inputDescrId, transactions: assignedTransactions))
 			}
+		}
+		if docsCbor == nil, parts.contains(where: { transferInfo.dataFormats[$0.docId] == .cbor }) { makeCborDocs() }
+		// Make all presentations at the same time. A secure area can then ask the user
+		// one time for all the signatures.
+		let prepared: [PreparedPresentation?]
+		do {
+			prepared = try await withThrowingTaskGroup(of: (Int, PreparedPresentation?).self) { group in
+				for (index, part) in parts.enumerated() {
+					group.addTask {
+						(index, try await self.preparePresentation(part, deviceNameSpacesToSend: deviceNameSpacesToSend, authenticationContext: authenticationContext))
+					}
+				}
+				var results = [PreparedPresentation?](repeating: nil, count: parts.count)
+				for try await (index, result) in group { results[index] = result }
+				return results
+			}
+		} catch let error as MdocTransactionDataFailure {
+			// Send the error to the verifier one time.
+			await dispatchRequestError(ValidationError.invalidTransactionData(error.walletError.localizedDescription), resolved: resolved)
+			throw error.walletError
+		}
+		for result in prepared.compactMap({ $0 }) {
+			zkpDocumentIds!.append(contentsOf: result.zkpDocumentIds)
+			presentedClaims.append(contentsOf: result.claims)
+			allSelectedClaimsPresented = allSelectedClaimsPresented && result.allClaimsPresented
+			if result.isPrepared { preparedIds.append(result.docId) }
+			inputToPresentations.append((result.queryId, result.docId, result.presentation))
 		}
 		if assignments.contains(where: { assignment in
 			!inputToPresentations.contains { $0.0 == assignment.queryId && $0.1 == assignment.documentId }
@@ -578,6 +568,70 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		if !bAllPresented { logger.warning("Not all selected credentials or claims were presented") }
 		try await SendVpTokens(inputToPresentations, dcql, resolved, onSuccess,
 			presentedClaims: TransactionLogUtils.mergeClaims(presentedClaims), preparedIds: Array(Set(preparedIds)).sorted())
+	}
+
+	/// One document and one query of a response.
+	private struct PresentationPart: Sendable {
+		let docId: String
+		let docType: String
+		let nsItems: [NameSpace: [RequestItem]]
+		let queryId: String
+		let transactions: [PresentationTransactionData]
+	}
+
+	/// The transaction data of an mdoc is not valid.
+	private struct MdocTransactionDataFailure: Error {
+		let walletError: WalletError
+	}
+
+	/// The presentation of one ``PresentationPart``.
+	private struct PreparedPresentation: Sendable {
+		let queryId: String
+		let docId: String
+		let presentation: VerifiablePresentation
+		let claims: [ClaimInfo]
+		let allClaimsPresented: Bool
+		let zkpDocumentIds: [String]
+		let isPrepared: Bool
+	}
+
+	/// Makes the presentation of one document for one query. Returns nil if the wallet cannot present the document.
+	private func preparePresentation(_ part: PresentationPart, deviceNameSpacesToSend: RequestDeviceNameSpaces?,
+		authenticationContext: ThreadSafeAuthContext) async throws -> PreparedPresentation? {
+		let docId = part.docId
+		if transferInfo.dataFormats[docId] == .cbor {
+			let itemsToSend1 = Dictionary(uniqueKeysWithValues: [(docId, part.nsItems)])
+			let vpToken: (VerifiablePresentation, Data, [Data?], [String], [ClaimInfo], Bool)
+			do {
+				vpToken = try await generateCborVpToken(itemsToSend: itemsToSend1, deviceNameSpacesToSend: deviceNameSpacesToSend,
+					transactionDataByDocument: [docId: part.transactions], authenticationContext: authenticationContext)
+			} catch let error as WalletError where error.code == .invalidTransactionData {
+				throw MdocTransactionDataFailure(walletError: error)
+			}
+			return PreparedPresentation(queryId: part.queryId, docId: docId, presentation: vpToken.0, claims: vpToken.4,
+				allClaimsPresented: vpToken.5, zkpDocumentIds: vpToken.3, isPrepared: !vpToken.4.isEmpty)
+		} else if transferInfo.dataFormats[docId] == .sdjwt {
+			let docSigned = docsSdJwt[docId]; let dpk = transferInfo.privateKeyObjects[docId]
+			let docData = transferInfo.documentObjects[docId]
+			guard let docSigned, let docData, let dpk, let items = part.nsItems.first?.value else { return nil }
+			guard let holderPublicJwk = try SdJwtUtils.parseCnfBindingKeys(fromDocumentData: docData).first else { return nil }
+			let unlockData = self.unlockData[docId]
+			let keyInfo = try await dpk.secureArea.getKeyBatchInfo(id: docId)
+			let keyInfoCrv = keyInfo.keyOptions?.curve ?? .P256
+			let dsa = keyInfoCrv.defaultSigningAlgorithm
+			let signer = try SecureAreaSigner(secureArea: dpk.secureArea, id: docId, index: dpk.index, publicKey: holderPublicJwk, curve: keyInfoCrv, ecAlgorithm: dsa, unlockData: unlockData, context: authenticationContext)
+			let signAlg = try SecureAreaSigner.getSigningAlgorithm(dsa)
+			let hai = HashingAlgorithmIdentifier(rawValue: transferInfo.hashingAlgs[docId] ?? "") ?? .SHA3256
+			guard let presented = try await OpenId4VpUtils.getSdJwtPresentation(docSigned, hashingAlg: hai.hashingAlgorithm(), signer: signer, signAlg: signAlg, requestItems: items, nonce: vpNonce, aud: vpClientId, transactionData: part.transactions, supportedTransactionDataTypes: openID4VpConfig.supportedTransactionDataTypes) else {
+				return nil
+			}
+			let disclosedPaths = try presented.recreateClaims().disclosuresPerClaimPath ?? [:]
+			let allClaimsPresent = items.allSatisfy { item in disclosedPaths.keys.contains { path in item.claimPath.contains2(path) } }
+			return PreparedPresentation(queryId: part.queryId, docId: docId, presentation: VerifiablePresentation.generic(presented.serialisation),
+				claims: try TransactionLogUtils.parsePresentedClaims(presented, docType: part.docType), allClaimsPresented: allClaimsPresent,
+				zkpDocumentIds: [], isPrepared: true)
+		}
+		return nil
 	}
 
 	public func waitForDisconnect() async throws {
