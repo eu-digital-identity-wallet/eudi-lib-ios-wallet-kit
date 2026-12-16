@@ -1,0 +1,49 @@
+# CodeQL advanced setup for Swift.
+# This replaces GitHub's "default setup" code scanning, which runs on a
+# GitHub-managed macOS runner whose Swift toolchain (6.3.3) is older than
+# this package's declared swift-tools-version (6.4) in Package.swift,
+# causing `swift build` to fail during the CodeQL autobuild step with:
+#   error: package 'eudi-lib-ios-wallet-kit' is using Swift tools version
+#   6.4.0 but the installed version is 6.3.3
+# Advanced setup lets us pin an Xcode/Swift toolchain new enough to build
+# the package, matching the toolchain already used by swift.yml.
+name: "CodeQL - Swift"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: '20 14 * * 1'
+
+jobs:
+  analyze:
+    name: Analyze (swift)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: latest
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: autobuild
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:swift"
