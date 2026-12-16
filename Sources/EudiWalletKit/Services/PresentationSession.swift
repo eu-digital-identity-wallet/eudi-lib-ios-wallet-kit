@@ -17,6 +17,7 @@ limitations under the License.
 import Foundation
 import SwiftUI
 import Logging
+import os
 import SensitivityAttribute
 import MdocDataModel18013
 import MdocDataTransfer18013
@@ -56,6 +57,7 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	public var documentKeyIndexes: [Document.ID: Int]
 	/// Documents offered without a usable credential. They must be renewed before a response includes them.
 	public internal(set) var documentIdsNeedingRenewal = Set<Document.ID>()
+	private let operationLock = OSAllocatedUnfairLock(initialState: false)
 	/// User authentication required
 	public var userAuthenticationRequired: Bool
 	/// Local authentication context owned by the wallet and reused for every device-key operation.
@@ -84,6 +86,37 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 		self.localAuthenticationContext = localAuthenticationContext
 		self.transactionLogger = transactionLogger
 		self.presentationService.transactionLogger = transactionLogger
+	}
+
+	// A response and a rematch can't overlap: credentials are counted as used with the maps of this session.
+	func beginOperation() throws {
+		try operationLock.withLock { inProgress in
+			guard !inProgress else {
+				throw WalletError(description: "A presentation operation is already in progress", code: .invalidQueryResolution)
+			}
+			inProgress = true
+		}
+	}
+
+	func endOperation() {
+		operationLock.withLock { $0 = false }
+	}
+
+	/// Publishes the options of a rematched request. A claim the user deselected stays deselected, also when its document was replaced.
+	@MainActor
+	func decodeRequestAgain(_ requests: [UserRequestInfo]) throws {
+		var deselected = [Document.ID: Set<[String]>]()
+		var deselectedInReplaced = [String: Set<[String]>]()
+		for element in disclosedDocumentSets.flatMap(\.docElements) {
+			deselected[element.docId, default: []].formUnion(element.deselectedPaths)
+			if docIdToPresentInfo[element.docId] == nil {
+				deselectedInReplaced[element.docTypeOrVct, default: []].formUnion(element.deselectedPaths)
+			}
+		}
+		try decodeRequest(requests)
+		for element in disclosedDocumentSets.flatMap(\.docElements) {
+			element.deselect(deselected[element.docId] ?? deselectedInReplaced[element.docTypeOrVct] ?? [])
+		}
 	}
 
 	@MainActor
@@ -258,6 +291,9 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 		if userAccepted, !documentIdsNeedingRenewal.isDisjoint(with: itemsToSend.keys) {
 			throw WalletError(description: "A selected document must be renewed before it is presented", code: .documentNeedsRenewal)
 		}
+		let isOpenId4Vp = presentationService is OpenId4VpService
+		if isOpenId4Vp { try beginOperation() }
+		defer { if isOpenId4Vp { endOperation() } }
 		do {
 			if presentationService is OpenId4VpService {
 				let authentication = await MainActor.run { readerAuthenticationStatus }

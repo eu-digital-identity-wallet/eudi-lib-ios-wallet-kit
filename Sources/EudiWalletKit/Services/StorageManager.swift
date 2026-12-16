@@ -215,10 +215,26 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 		return DocClaimsModel(configuration: configuration)
 	}
 
-	public func getDocIdsToPresentInfo(documents: [WalletStorage.Document]? = nil, includingIds: Set<String> = []) async throws -> [String: DocPresentInfo] {
+	/// Expiry of a stored document, whether or not its credentials are used up.
+	static func validUntil(doc: WalletStorage.Document) -> Date? {
+		switch doc.docDataFormat {
+		case .cbor: (try? IssuerSigned(data: doc.data.bytes))?.validUntil
+		case .sdjwt: SdJwtUtils.recreateSdJwtClaims(docData: doc.data)?.json["exp"].double.map { Date(timeIntervalSince1970: $0) }
+		}
+	}
+
+	public func getDocIdsToPresentInfo(documents: [WalletStorage.Document]? = nil) async throws -> [String: DocPresentInfo] {
+		try await getDocIdsToPresentInfo(documents: documents, includingIds: [], uiCulture: nil)
+	}
+
+	/// - Parameters:
+	///   - includingIds: Documents to include even if they have no credential left.
+	///   - uiCulture: Language for documents whose cached model is missing or outdated.
+	func getDocIdsToPresentInfo(documents: [WalletStorage.Document]?, includingIds: Set<String>, uiCulture: String?) async throws -> [String: DocPresentInfo] {
 		let docs = if let documents { documents } else { try? await storageService.loadDocuments(status: .issued) }
-		let dictValues = await docModels.asyncCompactMap { m -> (String, DocPresentInfo)? in
-			guard let doc = docs?.first(where: { $0.id == m.id }), let dki = DocKeyInfo(from: doc.docKeyInfo) else { return nil }
+		let dictValues = await (docs ?? []).asyncCompactMap { doc -> (String, DocPresentInfo)? in
+			let cached = docModels.first { $0.id == doc.id && $0.createdAt == doc.createdAt && $0.modifiedAt == doc.modifiedAt }
+			guard let m = cached ?? Self.toClaimsModel(doc: doc, uiCulture: uiCulture, modelFactory: modelFactory), let dki = DocKeyInfo(from: doc.docKeyInfo) else { return nil }
 			guard let usage = try? await Self.getCredentialsUsageCount(id: m.id, secureAreaName: dki.secureAreaName, docKeyInfo: dki),
 				usage.remaining > 0 || includingIds.contains(m.id) else { return nil }
 			let docTypedData: DocTypedData? = switch m.docDataFormat {

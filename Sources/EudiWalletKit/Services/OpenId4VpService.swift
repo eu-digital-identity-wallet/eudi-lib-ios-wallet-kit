@@ -55,6 +55,8 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	var parsedTransactionData: [PresentationTransactionData] = []
 	var credentialSelections: CredentialSelectionSetOptions = [:]
 	var transactionEligibleDocumentIds: Set<String> = []
+	/// Documents that can be matched but not signed with until they are renewed.
+	var documentIdsNeedingRenewal = Set<Document.ID>()
 	var transactionAssignments: [String: [TransactionDataProcessor.Assignment]] = [:]
 	/// Typed transaction data for each presentation option and wallet document.
 	public private(set) var transactionDataByRequest: [String: [String: [PresentationTransactionData]]] = [:]
@@ -69,6 +71,8 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	/// Complete request authentication; certificate trust alone does not establish this verdict.
 	public private(set) var readerAuthenticationStatus: ReaderAuthenticationStatus = .notEvaluated
 	private let requestOperationLock = OSAllocatedUnfairLock(initialState: false)
+	// The verifier got a response or an error, so the request can't be matched again.
+	private var isRequestAnswered = false
 	var readerAuthValidated: Bool = false
 	private var readerCertificateAccepted = false
 	var readerCertificateIssuer: String?
@@ -156,6 +160,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	}
 
 	private func resetPresentationState() {
+		isRequestAnswered = false
 		readerAuthenticationStatus = .notEvaluated
 		readerAuthValidated = false
 		readerCertificateAccepted = false
@@ -259,6 +264,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	}
 
 	private func handleRequest(_ rrd: ResolvedRequestData) async throws -> [UserRequestInfo] {
+		wrpVerifierPolicy = await wrpRegistrationValidator.wrpVpRegistrationPolicy
 		do { return try await handleRequestData(rrd) }
 		catch {
 			let walletError = error as? WalletError
@@ -278,28 +284,48 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		let request = resolved.request
 		let details = ErrorDispatchDetails(responseMode: request.responseMode, nonce: request.nonce,
 			state: request.state, clientId: resolved.client.id, responseEncryptionSpecification: request.responseEncryptionSpecification)
-		do { _ = try await openId4Vp.dispatch(error: error, details: details) }
+		do {
+			_ = try await openId4Vp.dispatch(error: error, details: details)
+			isRequestAnswered = true
+		}
 		catch { logger.error("Failed to dispatch error response", metadata: ["error": "\(error.localizedDescription, sensitivity: .sensitive)"]) }
 	}
 
 	/// Match the received request again with new transfer data, for example after documents were renewed.
-	func matchRequestAgain(with parameters: InitializeTransferData) async throws -> [UserRequestInfo] {
-		guard let resolved = resolvedRequestData else {
-			throw WalletError(description: "No presentation request to match", code: .internalError)
-		}
+	func matchRequestAgain(with parameters: InitializeTransferData, documentIdsNeedingRenewal: Set<Document.ID>) async throws -> [UserRequestInfo] {
 		try beginRequestOperation()
 		defer { endRequestOperation() }
-		let previousKeys = transferInfo.privateKeyObjects
-		transferInfo = try await parameters.toInitializeTransferInfo()
-		let changedKeys = Set(previousKeys.keys).union(transferInfo.privateKeyObjects.keys)
-			.filter { previousKeys[$0]?.index != transferInfo.privateKeyObjects[$0]?.index }
+		guard let resolved = resolvedRequestData, !isRequestAnswered else {
+			throw WalletError(description: "No presentation request to match", code: .internalError)
+		}
+		let previous = transferInfo
+		let updated = try await parameters.toInitializeTransferInfo()
+		// If the documents no longer match, nothing selected before can be sent.
+		credentialSelections = [:]; transactionAssignments = [:]; transactionDataByRequest = [:]
+		transactionEligibleDocumentIds = []
+		transferInfo = updated
+		self.documentIdsNeedingRenewal = documentIdsNeedingRenewal
+		// A credential is bound to its key, so a different credential means a different key, even at the same index.
+		let changedKeys = Set(previous.privateKeyObjects.keys).union(updated.privateKeyObjects.keys).filter { id in
+			guard let old = previous.privateKeyObjects[id], let new = updated.privateKeyObjects[id] else { return true }
+			return old.index != new.index || ObjectIdentifier(old.secureArea) != ObjectIdentifier(new.secureArea)
+				|| previous.documentObjects[id] != updated.documentObjects[id]
+		}
 		unlockedDocumentIds.subtract(changedKeys)
 		for id in changedKeys { unlockData?[id] = nil }
 		formatsRequested = nil
 		dcqlQueryable = nil
 		docsCbor = nil
 		docsSdJwt = nil
-		return try await handleRequestData(resolved)
+		let requests = try await handleRequestData(resolved)
+		if let wrpVerifierPolicy {
+			// The request-wide warnings still apply. The others depend on the matched documents.
+			var warnings = (wrpVerifierWarnings ?? [:]).filter(\.key.isEmpty)
+			OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: credentialSelections, policy: wrpVerifierPolicy,
+				sdJwtDocuments: dcqlQueryable.sdJwtDocuments, wrpVpWarnings: &warnings)
+			wrpVerifierWarnings = warnings
+		}
+		return requests
 	}
 
 	func dispatchUnsatisfiableRequest() async {
@@ -309,7 +335,6 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 	}
 
 	private func handleRequestData(_ rrd: ResolvedRequestData) async throws -> [UserRequestInfo] {
-		wrpVerifierPolicy = await wrpRegistrationValidator.wrpVpRegistrationPolicy
 		self.resolvedRequestData = rrd
 		let vp = rrd.request
 		var jwkThumbprint: Data?  = nil
@@ -349,7 +374,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			parsedTransactionData = try (transactionData ?? []).map { try PresentationTransactionData(encodedValue: $0.value) }
 			let mdocKeyAuthorizations = (docsCbor ?? [:]).compactMapValues { $0.issuerAuth.mso.deviceKeyInfo.keyAuthorizations }
 			let eligibleIds = Set(transferInfo.documentObjects.compactMap { id, data -> String? in
-				guard transferInfo.privateKeyObjects[id] != nil else { return nil }
+				guard transferInfo.privateKeyObjects[id] != nil || documentIdsNeedingRenewal.contains(id) else { return nil }
 				if transferInfo.dataFormats[id] == .cbor { return mdocKeyAuthorizations[id] != nil ? id : nil }
 				guard transferInfo.dataFormats[id] == .sdjwt,
 					let keys = try? SdJwtUtils.parseCnfBindingKeys(fromDocumentData: data), !keys.isEmpty else { return nil }
@@ -518,6 +543,9 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 			try await SendVpTokens(nil, dcql, resolved, onSuccess)
 			return
 		}
+		guard documentIdsNeedingRenewal.isDisjoint(with: itemsToSend.keys) else {
+			throw WalletError(description: "A selected document must be renewed before it is presented", code: .documentNeedsRenewal)
+		}
 		let selected = try CredentialQuerySelection.select(dcql: dcql!, options: credentialSelections,
 			documentIds: Set(itemsToSend.keys), requestName: requestName)
 		let assignments: [TransactionDataProcessor.Assignment]
@@ -623,6 +651,7 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		// Generate a direct post authorisation response, applying wallet-preferred response mode if configured
 		let response = try buildAuthorizationResponse(resolved: resolved, consent: consent)
 		let result: DispatchOutcome = try await openId4Vp.dispatch(response: response)
+		isRequestAnswered = true
 		switch result {
 		case .accepted(let url):
 			if case .negative(let message) = consent {

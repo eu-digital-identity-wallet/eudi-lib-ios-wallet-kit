@@ -67,11 +67,15 @@ struct DocumentsNeedingRenewalTests {
         await storage.set([usedUp])
         try await wallet.loadAllDocuments()
 
-        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(Self.requestURL.utf8)))
+        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(Self.requestURL().utf8)))
         let option = try #require(await session.receiveRequest()?.first)
         #expect(Set(option.itemsRequested.keys) == [usedUp.id])
         #expect(session.documentIdsNeedingRenewal == [usedUp.id])
         #expect(await session.disclosedDocumentSets.count == 1)
+        await #expect(throws: WalletError.self) {
+            try await (session.presentationService as? OpenId4VpService)?.sendResponse(userAccepted: true, itemsToSend: option.itemsRequested,
+                authenticationContext: ThreadSafeAuthContext(), requestName: option.requestName, onSuccess: nil)
+        }
 
         let renewed = try await makeDocument(policy: .oneTimeUse, used: false)
         await storage.set([renewed])
@@ -83,17 +87,172 @@ struct DocumentsNeedingRenewalTests {
         let items: RequestItems = [renewed.id: try #require(option.itemsRequested[usedUp.id])]
         try await session.sendResponse(userAccepted: true, itemsToSend: items, requestName: renewedOption.requestName)
         #expect(await session.status == .responseSent)
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+        #expect(session.presentationService.transactionLog.transactionResult == .completed)
     }
 
-    private static var requestURL: String {
+    @Test("A used-up batch is kept, although its loaded model has no expiry")
+    func keepsUsedUpBatch() async throws {
+        let storage = RenewalTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let usedUp = try await makeDocument(policy: .oneTimeUse, used: true, batchSize: 2)
+        await storage.set([usedUp], usedUp: [usedUp.id])
+        try await wallet.loadAllDocuments()
+
+        let (_, _, keptIds) = try await wallet.prepareServiceDataParameters(format: nil, keepsDocumentNeedingRenewal: { _ in true })
+        #expect(keptIds == [usedUp.id])
+        let (dropped, _) = try await wallet.prepareServiceDataParameters()
+        #expect(dropped.documentData[usedUp.id] == nil)
+    }
+
+    @Test("An expired document is dropped and can't match a query, also when no models are loaded")
+    func dropsExpiredDocumentWithoutLoadedModels() async throws {
+        let storage = RenewalTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let expired = try await makeDocument(policy: .rotateUse, used: false, expiresIn: -3600)
+        await storage.set([expired])
+
+        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+        #expect(parameters.documentData[expired.id] == nil)
+        #expect(parameters.idsToDocTypes[expired.id] == nil)
+        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(Self.requestURL(claims: []).utf8)))
+        #expect(await session.receiveRequest() == nil)
+    }
+
+    @Test("The consent options show the renewed document and keep the user's deselection, without reloading the models")
+    func refreshesConsentOptions() async throws {
+        let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
+        let givenName = try #require(await elements(session).first { $0.elementPath == ["given_name"] })
+        givenName.isSelected = false
+
+        let renewed = try await makeDocument(policy: .oneTimeUse, used: false)
+        await storage.set([renewed])
+        _ = try await wallet.continuePresentation(session)
+
+        #expect(await session.disclosedDocumentSets.flatMap(\.docElements).map(\.docId) == [renewed.id])
+        #expect(await elements(session).filter(\.isSelected).map(\.elementPath) == [["family_name"]])
+        #expect(session.docIdToPresentInfo[renewed.id] != nil)
+    }
+
+    @Test("Only the wallet that owns the presentation can continue it, and not during another operation")
+    func refusesForeignOrOverlappingContinuation() async throws {
+        let (wallet, storage, session, usedUp) = try await receiveWithUsedUpDocument()
+        let other = try makeWallet(storage: storage)
+        other.keepsDocumentNeedingRenewal = { _ in true }
+        await #expect(throws: WalletError.self) { try await other.continuePresentation(session) }
+
+        try session.beginOperation()
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+        await #expect(throws: WalletError.self) { try await session.sendResponse(userAccepted: false, itemsToSend: [:]) }
+        session.endOperation()
+        #expect(session.documentIdsNeedingRenewal == [usedUp.id])
+        #expect(try await wallet.continuePresentation(session).count == 1)
+    }
+
+    @Test("A declined request can't be continued")
+    func refusesContinuationAfterDecline() async throws {
+        let (wallet, _, session, _) = try await receiveWithUsedUpDocument()
+        try await session.sendResponse(userAccepted: false, itemsToSend: [:])
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+    }
+
+    @Test("If the renewed document no longer matches, earlier selections can't be sent, but the user can decline")
+    func clearsSelectionsWhenRematchFails() async throws {
+        let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
+        let service = try #require(session.presentationService as? OpenId4VpService)
+        #expect(!service.credentialSelections.isEmpty)
+        await storage.set([try await makeDocument(policy: .oneTimeUse, used: false, vct: "urn:other:1")])
+
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+        #expect(service.credentialSelections.isEmpty)
+        try await session.sendResponse(userAccepted: false, itemsToSend: [:])
+    }
+
+    @Test("A key stays unlocked while its credential is unchanged, and is unlocked again when the credential is replaced")
+    func resetsUnlockOnlyForReplacedCredential() async throws {
+        let storage = RenewalTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let valid = try await makeDocument(policy: .rotateUse, used: false)
+        await storage.set([valid])
+        try await wallet.loadAllDocuments()
+        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(Self.requestURL().utf8)))
+        _ = try #require(await session.receiveRequest())
+        let service = try #require(session.presentationService as? OpenId4VpService)
+        #expect(service.unlockedDocumentIds == [valid.id])
+
+        _ = try await wallet.continuePresentation(session)
+        #expect(service.unlockedDocumentIds == [valid.id])
+
+        try await RenewalTestSecureArea.shared.deleteKeyBatch(id: valid.id, startIndex: 0, batchSize: 1)
+        try await RenewalTestSecureArea.shared.deleteKeyInfo(id: valid.id)
+        await storage.set([try await makeDocument(id: valid.id, policy: .rotateUse, used: false)])
+        _ = try await wallet.continuePresentation(session)
+        #expect(service.unlockedDocumentIds.isEmpty)
+    }
+
+    @Test("A rematch keeps this request's policy and recomputes the warnings of each option")
+    func keepsPolicyAndRecomputesWarnings() async throws {
+        let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
+        let service = try #require(session.presentationService as? OpenId4VpService)
+        service.wrpVerifierPolicy = WrpRegistrationPolicy(sub: "this-verifier", credentials: [])
+        let requestWide = PresentationPolicyViolation(reason: .wrprcMissing, message: "request-wide")
+        service.wrpVerifierWarnings = ["": [requestWide], "outdated": [requestWide]]
+        await wallet.wrpRegistrationValidator.resetValidations()
+
+        await storage.set([try await makeDocument(policy: .oneTimeUse, used: false)])
+        let option = try #require(try await wallet.continuePresentation(session).first)
+        #expect(await session.wrpVerifierPolicy?.sub == "this-verifier")
+        let warnings = try #require(await session.wrpVerifierWarnings)
+        #expect(Set(warnings.keys) == ["", try #require(option.requestName)])
+        #expect(await session.disclosedDocumentSets.first?.warnings?.count == 1)
+    }
+
+    @Test("A document needing renewal is offered for transaction data, which is then bound to the renewed document")
+    func offersDocumentForTransactionData() async throws {
+        let object: [String: Any] = ["type": QesApprovalRequest.typeIdentifier, "credential_ids": ["pid"],
+            "signatureQualifier": "eu_eidas_qes", "numSignatures": 1,
+            "documentDigests": [["hash": "YWJj"]], "hashAlgorithmOID": "2.16.840.1.101.3.4.2.1"]
+        let transaction = try JSONSerialization.data(withJSONObject: object).base64URLEncodedString()
+        let (wallet, storage, session, usedUp) = try await receiveWithUsedUpDocument(transaction: transaction)
+        #expect(await session.disclosedDocumentSets.first?.transactionData[usedUp.id]?.map(\.encodedValue) == [transaction])
+
+        let renewed = try await makeDocument(policy: .oneTimeUse, used: false)
+        await storage.set([renewed])
+        let option = try #require(try await wallet.continuePresentation(session).first)
+        #expect(await session.disclosedDocumentSets.first?.transactionData[renewed.id]?.map(\.encodedValue) == [transaction])
+        try await session.sendResponse(userAccepted: true, itemsToSend: option.itemsRequested, requestName: option.requestName)
+        #expect(await session.status == .responseSent)
+    }
+
+    private func receiveWithUsedUpDocument(transaction: String? = nil) async throws -> (EudiWallet, RenewalTestStorage, PresentationSession, WalletStorage.Document) {
+        let storage = RenewalTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        wallet.keepsDocumentNeedingRenewal = { _ in true }
+        let usedUp = try await makeDocument(policy: .oneTimeUse, used: true)
+        await storage.set([usedUp])
+        try await wallet.loadAllDocuments()
+        let url = Self.requestURL(claims: ["family_name", "given_name"], transaction: transaction)
+        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(url.utf8)))
+        _ = try #require(await session.receiveRequest())
+        return (wallet, storage, session, usedUp)
+    }
+
+    @MainActor
+    private func elements(_ session: PresentationSession) -> [SdJwtElement] {
+        session.disclosedDocumentSets.flatMap(\.docElements).compactMap(\.sdJwt).flatMap(\.sdJwtElements)
+    }
+
+    private static func requestURL(claims: [String] = ["family_name"], transaction: String? = nil) -> String {
+        let claims = claims.isEmpty ? "" : #","claims":["# + claims.map { #"{"path":["\#($0)"]}"# }.joined(separator: ",") + "]"
         var url = URLComponents(string: "openid4vp://authorize")!
         url.queryItems = [
             .init(name: "client_id", value: "redirect_uri:https://example.org/response"),
             .init(name: "response_uri", value: "https://example.org/response"),
             .init(name: "response_type", value: "vp_token"), .init(name: "response_mode", value: "direct_post"),
             .init(name: "nonce", value: "nonce"),
-            .init(name: "dcql_query", value: #"{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["\#(vct)"]},"claims":[{"path":["family_name"]}]}]}"#)
+            .init(name: "dcql_query", value: #"{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["\#(vct)"]}\#(claims)}]}"#)
         ]
+        if let transaction { url.queryItems?.append(.init(name: "transaction_data", value: #"["\#(transaction)"]"#)) }
         return url.string!
     }
 
@@ -105,16 +264,16 @@ struct DocumentsNeedingRenewalTests {
         let trust = TrustConfiguration(rootIaca: [])
         #endif
         return try EudiWallet(eudiWalletConfig: EudiWalletConfiguration(serviceName: "renewal-\(UUID().uuidString)"), trustConfig: trust,
-            storageService: storage, openID4VpConfig: .init(validateRegistrationCertificate: false), networking: RenewalTestNetwork())
+            storageService: storage, openID4VpConfig: .init(supportedTransactionDataTypes: [.qesApprovalRequest], validateRegistrationCertificate: false), networking: RenewalTestNetwork())
     }
 
-    // A stored single-credential PID from the fixture, bound to a key of the test secure area.
-    private func makeDocument(policy: CredentialPolicy, used: Bool) async throws -> WalletStorage.Document {
-        let id = UUID().uuidString
+    // A stored PID from the fixture, bound to a key of the test secure area.
+    private func makeDocument(id: String = UUID().uuidString, policy: CredentialPolicy, used: Bool, batchSize: Int = 1,
+        expiresIn: TimeInterval = 3600, vct: String = Self.vct) async throws -> WalletStorage.Document {
         let area = RenewalTestSecureArea.shared
         let publicKey = try #require(try await area.createKeyBatch(id: id,
-            credentialOptions: .init(credentialPolicy: policy, batchSize: 1), keyOptions: .init(curve: .P256)).first)
-        if used { _ = try await area.updateKeyBatchInfo(id: id, keyIndex: 0) }
+            credentialOptions: .init(credentialPolicy: policy, batchSize: batchSize), keyOptions: .init(curve: .P256)).first)
+        if used { for index in 0..<batchSize { _ = try await area.updateKeyBatchInfo(id: id, keyIndex: index) } }
         let keyBytes = publicKey.x963Representation
         let jwk = ["kty": "EC", "crv": "P-256",
                    "x": Data(keyBytes.dropFirst().prefix(32)).base64URLEncodedString(),
@@ -124,22 +283,23 @@ struct DocumentsNeedingRenewalTests {
         var jwt = parts[0].components(separatedBy: ".")
         let payloadData = try #require(Data(base64URLEncoded: jwt[1]))
         var payload = try #require(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
-        payload["vct"] = Self.vct
+        payload["vct"] = vct
         payload["cnf"] = ["jwk": jwk]
-        payload["exp"] = Int(Date(timeIntervalSinceNow: 3600).timeIntervalSince1970)
+        payload["exp"] = Int(Date(timeIntervalSinceNow: expiresIn).timeIntervalSince1970)
         jwt[1] = try JSONSerialization.data(withJSONObject: payload).base64URLEncodedString()
         parts[0] = jwt.joined(separator: ".")
-        let keyInfo = DocKeyInfo(secureAreaName: RenewalTestSecureArea.name, batchSize: 1, credentialPolicy: policy).toData()
-        return WalletStorage.Document(id: id, docType: Self.vct, docDataFormat: .sdjwt, data: Data(parts.joined(separator: "~").utf8),
+        let keyInfo = DocKeyInfo(secureAreaName: RenewalTestSecureArea.name, batchSize: batchSize, credentialPolicy: policy).toData()
+        return WalletStorage.Document(id: id, docType: vct, docDataFormat: .sdjwt, data: Data(parts.joined(separator: "~").utf8),
             docKeyInfo: keyInfo, createdAt: Date(), metadata: nil, displayName: nil, status: .issued)
     }
 }
 
 private actor RenewalTestStorage: DataStorageService {
     private var documents = [WalletStorage.Document]()
-    func set(_ documents: [WalletStorage.Document]) { self.documents = documents }
+    private var usedUp = Set<String>()
+    func set(_ documents: [WalletStorage.Document], usedUp: Set<String> = []) { self.documents = documents; self.usedUp = usedUp }
     func loadDocument(id: String, status: DocumentStatus) async throws -> WalletStorage.Document? {
-        status == .issued ? documents.first { $0.id == id } : nil
+        status == .issued && !usedUp.contains(id) ? documents.first { $0.id == id } : nil
     }
     func loadDocumentMetadata(id: String, status: DocumentStatus) async throws -> DocMetadata? { nil }
     func loadDocuments(status: DocumentStatus) async throws -> [WalletStorage.Document]? { status == .issued ? documents : [] }

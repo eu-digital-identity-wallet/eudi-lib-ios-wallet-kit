@@ -756,11 +756,9 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
-			let hasValidExpiry = await MainActor.run {
-				guard let validUntil = self.storage.getDocumentModel(id: doc0.id)?.validUntil else { return false }
-				return validUntil >= .now
-			}
-			guard hasValidExpiry else {
+			// Read the stored document: a model has no expiry once its credentials are used up.
+			guard let validUntil = StorageManager.validUntil(doc: doc0) else { docKeyInfos[doc0.id] = nil; continue }
+			guard validUntil >= .now else {
 				if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
 				continue
 			}
@@ -785,7 +783,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			throw WalletError(description: PresentationSession.notAvailableStr, localizationKey: "request_data_no_document", code: .noDocumentsAvailable)
 		}
 		let docMetadata = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.metadata))
-		let idsToDocTypes = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0.docType) })
+		// A dropped document must not match a query either.
+		let idsToDocTypes = Dictionary(uniqueKeysWithValues: docs.filter { docData[$0.id] != nil }.map { ($0.id, $0.docType) })
 		let docDisplayNames = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0.getClaimDisplayNames(eudiWalletConfig.uiCulture)) })
 		let jwtHashingAlgs = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, SdJwtUtils.getHashingAlgorithm(doc: $0))}).compactMapValues { $0 }
 		let dataFormats = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.fmt))
@@ -804,7 +803,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			localAuthenticationContext = ThreadSafeAuthContext()
 			let keepsNeedingRenewal: (@Sendable (WalletStorage.Document) async -> Bool)? = if case .openid4vp = flow { keepsDocumentNeedingRenewal } else { nil }
 			let (parameters, documents, idsNeedingRenewal) = try await prepareServiceDataParameters(format: flow == .ble ? .cbor : nil, keepsDocumentNeedingRenewal: keepsNeedingRenewal)
-			let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal)
+			let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal, uiCulture: eudiWalletConfig.uiCulture)
 			let mergedTransactionLogger = sessionTransactionLogger ?? transactionLogger
 			let storageService = storage.storageService
 			switch flow {
@@ -820,6 +819,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 					parameters: parameters, qrCode: qrCode, openID4VpConfig: self.openID4VpConfig, networking: networkingVp,
 					trustConfig: trustConfig, wrpRegistrationValidator: wrpRegistrationValidator, docTypeDisplayNames: docTypeDisplayNames, deviceAlgorithm: eudiWalletConfig.deviceAlgorithm
 				)
+				openIdSvc.documentIdsNeedingRenewal = idsNeedingRenewal
 				let session = PresentationSession(presentationService: openIdSvc, storageManager: storage, storageService: storageService, docIdToPresentInfo: docIdToPresentInfo, documentKeyIndexes: parameters.documentKeyIndexes, userAuthenticationRequired: eudiWalletConfig.userAuthenticationRequired, localAuthenticationContext: localAuthenticationContext, transactionLogger: mergedTransactionLogger)
 				session.documentIdsNeedingRenewal = idsNeedingRenewal
 				return session
@@ -836,15 +836,25 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	}
 
 	/// Match the session's request again after documents in ``PresentationSession/documentIdsNeedingRenewal`` were renewed, without fetching it again.
+	///
+	/// ``PresentationSession/disclosedDocumentSets`` is rebuilt for the renewed documents. Claims the user deselected stay deselected.
+	/// - Throws: An error if the request was already answered, or if the documents no longer satisfy it. The user can still decline in the second case.
 	public func continuePresentation(_ session: PresentationSession) async throws -> [UserRequestInfo] {
 		guard let service = session.presentationService as? OpenId4VpService else {
 			throw WalletError(description: "Only an OpenID4VP presentation can continue after renewal", code: .internalError)
 		}
+		guard session.storageManager === storage else {
+			throw WalletError(description: "The presentation belongs to another wallet", code: .internalError)
+		}
+		try session.beginOperation()
+		defer { session.endOperation() }
 		let (parameters, documents, idsNeedingRenewal) = try await prepareServiceDataParameters(format: nil, keepsDocumentNeedingRenewal: keepsDocumentNeedingRenewal)
-		let requests = try await service.matchRequestAgain(with: parameters)
-		session.docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal)
+		let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal, uiCulture: eudiWalletConfig.uiCulture)
+		let requests = try await service.matchRequestAgain(with: parameters, documentIdsNeedingRenewal: idsNeedingRenewal)
+		session.docIdToPresentInfo = docIdToPresentInfo
 		session.documentKeyIndexes = parameters.documentKeyIndexes
 		session.documentIdsNeedingRenewal = idsNeedingRenewal
+		try await session.decodeRequestAgain(requests)
 		return requests
 	}
 
