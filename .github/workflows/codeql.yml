@@ -49,6 +49,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Ensure Rosetta 2 is installed (Apple Silicon)
+        if: matrix.language == 'swift'
+        run: |
+          set -e
+          arch_name="$(uname -m)"
+          echo "Runner architecture: $arch_name"
+          if [ "$arch_name" = "arm64" ]; then
+            if arch -x86_64 /usr/bin/true 2>/dev/null; then
+              echo "Rosetta 2 already installed."
+            else
+              echo "Rosetta 2 not installed, attempting install..."
+              sudo softwareupdate --install-rosetta --agree-to-license
+            fi
+          else
+            echo "Not arm64, skipping Rosetta check."
+          fi
+
       - name: Set up Xcode
         if: matrix.language == 'swift'
         uses: maxim-lobanov/setup-xcode@v1.7.0
