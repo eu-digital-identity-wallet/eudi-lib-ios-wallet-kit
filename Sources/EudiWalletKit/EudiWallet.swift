@@ -653,7 +653,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 				return DocumentInfo(id: $0.id, docType: $0.docType, issuerName: issuerName, issuerIdentifier: $0.credentialIssuerIdentifier)
 			}
 		case .pending:
-			return storage.pendingDocuments.map(documentInfo)
+			// A pending document is not a credential yet, so removing it is not a deletion transaction.
+			return []
 		case .deferred:
 			return storage.deferredDocuments.map(documentInfo)
 		}
