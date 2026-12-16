@@ -2,37 +2,31 @@
 # Replaces GitHub's "default setup" code scanning (languages: swift,
 # actions, ruby).
 #
-# Swift analysis is currently DISABLED (see commented-out matrix entry
-# below). Root cause history:
+# History:
 #
-# 1. The GitHub-hosted macOS runner's Swift toolchain (6.3.3) was older
-#    than this package's declared swift-tools-version (6.4) in
-#    Package.swift, so `swift build` failed during the CodeQL autobuild
-#    step with:
+# 1. The original GitHub-managed macOS runner's Swift toolchain (6.3.3)
+#    was older than this package's declared swift-tools-version (6.4)
+#    in Package.swift, so `swift build` failed during the CodeQL
+#    autobuild step with:
 #      error: package 'eudi-lib-ios-wallet-kit' is using Swift tools
 #      version 6.4.0 but the installed version is 6.3.3
-#    This was addressed by pinning a newer Xcode via
-#    maxim-lobanov/setup-xcode (matching swift.yml).
 #
-# 2. After fixing (1), analysis on the `xcode-27` runner failed with:
+# 2. Switching to the project's own self-hosted `xcode-27` runner
+#    (matching swift.yml) hit a different failure:
 #      posix_spawn error: Bad CPU type in executable (86)
-#    on /usr/bin/sandbox-exec. This is NOT a missing-Rosetta problem.
-#    Per GitHub's official changelog (2026-10-19, "CodeQL changes for
-#    macOS 27, Xcode 27, and Swift 6.4":
-#    https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/):
-#      - Starting with macOS 27 / Xcode 27, Apple no longer ships an
-#        x86_64 slice in some system binaries CodeQL's tracer depends
-#        on, so traced extraction (C/C++, C#, Go, Java, Kotlin, Swift)
-#        is NOT supported on Xcode 27, with or without Rosetta 2
-#        installed.
-#      - CodeQL does not support Swift 6.4 on ANY platform.
-#    So Swift scanning cannot work here until both:
-#      a) Package.swift's swift-tools-version is downgraded to <= 6.3.x,
-#         AND
-#      b) the workflow pins Xcode <= 26.x (e.g. xcode-version: '26.x')
-#         instead of 'latest' / xcode-27.
-#    Until a decision is made on (a), the swift matrix entry is kept
-#    commented out below for reference.
+#    on /usr/bin/sandbox-exec. Per GitHub's official changelog
+#    (2026-10-19, "CodeQL changes for macOS 27, Xcode 27, and Swift 6.4":
+#    https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/),
+#    starting with macOS 27 / Xcode 27, Apple no longer ships an x86_64
+#    slice in some system binaries CodeQL's tracer depends on, so traced
+#    extraction is NOT supported on Xcode 27 at all. We confirmed the
+#    `xcode-27` self-hosted runner only has Xcode 27.x installed (no
+#    26.x available), so it cannot be used for Swift CodeQL analysis.
+#
+# 3. Resolution: run the swift job on the GitHub-hosted `macos-15`
+#    runner instead, which has Xcode 26.0-26.3 installed. Pinning
+#    xcode-version to 26.3 via maxim-lobanov/setup-xcode avoids both
+#    the toolchain-too-old issue (1) and the Xcode 27 tracer issue (2).
 #
 # actions and ruby don't require a build and run on ubuntu-latest with
 # build-mode: none.
@@ -61,22 +55,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # TEMPORARY: swift re-enabled only to run the Xcode-version
-          # diagnostic step below (see "Debug" step). CodeQL init/analyze
-          # are skipped for swift (via `if: matrix.language != 'swift'`)
-          # until we confirm whether Xcode <= 26.x is available.
-          #
-          # os is temporarily set to the GitHub-hosted macos-15 runner
-          # (instead of the custom xcode-27 self-hosted runner) to check
-          # whether GitHub-hosted runners still ship Xcode 26.x, since
-          # the self-hosted xcode-27 runner was confirmed to only have
-          # Xcode 27.0/27.0.0/27.1/27.1.0/27.2/27.2.0 installed (no 26.x
-          # available at all on that runner).
-          #
-          # Remove this entry (or restore the full swift job, pointing
-          # os back at the appropriate runner) once the diagnostic
-          # result is known - see header comment above for the full
-          # swift re-enable checklist.
           - language: swift
             build-mode: autobuild
             os: macos-15
@@ -91,30 +69,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Debug - list installed Xcode versions
+      - name: Set up Xcode
         if: matrix.language == 'swift'
-        run: |
-          echo "Runner architecture: $(uname -m)"
-          echo "Installed Xcode apps:"
-          ls -la /Applications | grep -i xcode || echo "No Xcode apps found in /Applications"
-          echo "Currently selected Xcode:"
-          /usr/bin/xcode-select -p
-
-      # - name: Set up Xcode
-      #   if: matrix.language == 'swift'
-      #   uses: maxim-lobanov/setup-xcode@v1.7.0
-      #   with:
-      #     xcode-version: '26.x' # must be <= 26.x, see header comment
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: '26.3'
 
       - name: Initialize CodeQL
-        if: matrix.language != 'swift'
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
       - name: Perform CodeQL Analysis
-        if: matrix.language != 'swift'
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
