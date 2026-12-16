@@ -273,7 +273,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let configuration: [DocumentIssuanceConfiguration] = docTypeIdentifiers.map {
 			.init(docTypeIdentifier: $0, credentialOptions: credentialOptions, keyOptions: keyOptions)
 		}
-		
+
 		return try await issueDocuments(
 			issuerName: issuerName,
 			configuration: configuration,
@@ -281,7 +281,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			additionalAuthorizationParameters: additionalAuthorizationParameters
 		)
 	}
-	
+
 	/// Issue multiple documents using OpenId4Vci protocol
 	///
 	/// If ``userAuthenticationRequired`` is true, user authentication is required. The authentication prompt message has localisation key "issue_document"
@@ -735,6 +735,10 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			// TODO: localizationKey is kept for backward compatibility — clients can migrate to use `code` instead
 			throw WalletError(description: PresentationSession.notAvailableStr, localizationKey: "request_data_no_document", code: .noDocumentsAvailable)
 		}
+		let loadedIDs = await MainActor.run { Set(self.storage.docModels.map(\.id)) }
+		if loadedIDs != Set(docs.map(\.id)) {
+			await storage.loadDocumentModels(docs, status: .issued, uiCulture: eudiWalletConfig.uiCulture)
+		}
 		if let format { docs = docs.filter { $0.docDataFormat == format } }
 		let idsToDocData = docs.compactMap { $0.getDataForTransfer() }
 		var docKeyInfos = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.docKeyInfo))
@@ -752,19 +756,24 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
-			if let validUntil = storage.getDocumentModel(id: doc0.id)?.validUntil, validUntil < .now {
+			let hasValidExpiry = await MainActor.run {
+				guard let validUntil = self.storage.getDocumentModel(id: doc0.id)?.validUntil else { return false }
+				return validUntil >= .now
+			}
+			guard hasValidExpiry else {
 				if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
 				continue
 			}
 			guard kbi.batchSize > 1 else {
-				if let usedCount = kbi.usedCounts.first, kbi.credentialPolicy != .oneTimeUse || usedCount == 0 { continue }
-				if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
+				// if the batch size is 1, we need to check the credential policy and usage count
+				guard let usedCount = kbi.usedCounts.first, kbi.credentialPolicy != .oneTimeUse || usedCount == 0 else {
+					if await !keep(doc0) { docKeyInfos[doc0.id] = nil }
+					continue
+				}
+				// if the batch size is 1 and the credential policy allows usage, we can continue to use the single credential
 				continue
 			}
-			if let documentModel = storage.getDocumentModel(id: doc0.id), documentModel.validUntil.map({ $0 < .now }) ?? true {
-				docKeyInfos[doc0.id] = nil
-				continue
-			}
+			// select the appropriate credential and key index.
 			let doc = try await storage.storageService.loadDocument(id: doc0.id, status: .issued)
 			if doc == nil, await keep(doc0) { continue }
 			docData[doc0.id] = doc?.data
@@ -782,7 +791,7 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let dataFormats = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.fmt))
 		let deviceAuthMethod = eudiWalletConfig.deviceAuthMethod.rawValue
 		parameters = InitializeTransferData(dataFormats: dataFormats, documentData: docData, documentKeyIndexes: documentKeyIndexes, docMetadata: docMetadata, docDisplayNames: docDisplayNames, docKeyInfos: docKeyInfos, trustValidator: trustConfig.accessTrustManager, deviceAuthMethod: deviceAuthMethod, idsToDocTypes: idsToDocTypes, hashingAlgs: jwtHashingAlgs, bleTransferMode: bleTransferMode, zkSystemRepository: zkSystemRepository)
-		return (parameters, docs, idsNeedingRenewal)
+		return (parameters, docs.filter { docData[$0.id] != nil }, idsNeedingRenewal)
 	}
 
 	/// Begin attestation presentation to a verifier

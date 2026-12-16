@@ -18,10 +18,51 @@ struct ExpiredSingleCredentialTests {
         await storage.set([expired, valid])
         try await wallet.loadAllDocuments()
 
-        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+        let (parameters, candidates) = try await wallet.prepareServiceDataParameters()
+        #expect(candidates.map(\.id) == [valid.id])
         #expect(parameters.documentData[expired.id] == nil)
         #expect(parameters.docKeyInfos[expired.id] == nil)
         #expect(parameters.documentData[valid.id] != nil)
+    }
+
+    @Test("Consent for a document type offers only the unexpired credential")
+    @MainActor
+    func excludesExpiredCredentialFromConsent() async throws {
+        let storage = ExpiryTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let expired = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(-3600))
+        let valid = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(3600))
+        await storage.set([expired, valid])
+
+        let service = FaultPresentationService(msg: "No verifier transport needed")
+        let session = await wallet.beginPresentation(service: service, sessionTransactionLogger: nil)
+        #expect(Set(session.docIdToPresentInfo.keys) == [valid.id])
+
+        let request = UserRequestInfo(
+            docDataFormats: [valid.docType: .sdjwt],
+            itemsRequested: [valid.docType: ["": [RequestItem(elementPath: ["family_name"])]]],
+            requestName: "consent"
+        )
+        try session.decodeRequest([request])
+        #expect(session.disclosedDocumentSets.flatMap(\.docElements).map(\.docId) == [valid.id])
+    }
+
+    @Test("Presentation loads missing models and refreshes them when an issued ID changes")
+    func refreshesIssuedModels() async throws {
+        let storage = ExpiryTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        let valid = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(3600))
+        await storage.set([valid])
+        _ = try await wallet.prepareServiceDataParameters()
+        let model = try #require(wallet.storage.getDocumentModel(id: valid.id))
+        _ = try await wallet.prepareServiceDataParameters()
+        #expect(wallet.storage.getDocumentModel(id: valid.id) === model)
+
+        let expired = try await makeDocument(policy: .rotateUse, expiresAt: .now.addingTimeInterval(-3600))
+        await storage.set([expired])
+        let (parameters, _) = try await wallet.prepareServiceDataParameters()
+        #expect(wallet.storage.docModels.map(\.id) == [expired.id])
+        #expect(parameters.documentData[expired.id] == nil)
     }
 
     private func makeWallet(storage: ExpiryTestStorage) throws -> EudiWallet {
