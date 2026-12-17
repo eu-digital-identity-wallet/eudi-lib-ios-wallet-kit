@@ -1,12 +1,3 @@
-#if openid4vp
-import CryptoKit
-
-import Foundation
-
-import MdocDataModel18013
-
-import OpenID4VP
-
 /*
  * Copyright (c) 2026 European Commission
  *
@@ -22,6 +13,15 @@ import OpenID4VP
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+#if openid4vp
+import CryptoKit
+
+import Foundation
+
+import MdocDataModel18013
+
+import OpenID4VP
 
 import SwiftCBOR
 
