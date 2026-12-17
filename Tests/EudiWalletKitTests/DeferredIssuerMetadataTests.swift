@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Foundation
 import Testing
 import OpenID4VCI
@@ -220,3 +221,4 @@ private actor DeferredPollNetworking: Networking {
 			headerFields: ["Content-Type": "application/json"])!)
 	}
 }
+#endif

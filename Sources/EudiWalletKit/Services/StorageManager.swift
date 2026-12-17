@@ -21,7 +21,6 @@ import WalletStorage
 import Logging
 import SensitivityAttribute
 import eudi_lib_sdjwt_swift
-import OpenID4VCI
 
 /// Storage manager. Provides services and view models
 public final class StorageManager: ObservableObject, @unchecked Sendable {
@@ -368,7 +367,8 @@ public final class StorageManager: ObservableObject, @unchecked Sendable {
 			}
 		guard let index else { throw WalletError(description: "Document to delete \(id) not found", code: .storageError) }
 		do {
-			try await storageService.deleteDocument(id: id, status: status)
+			// A pending document is kept in memory only.
+			if status != .pending { try await storageService.deleteDocument(id: id, status: status) }
 			if status == .issued {
 				_ = await MainActor.run { docModels.remove(at: index) }
 			}

@@ -1,3 +1,4 @@
+#if openid4vci
 import Foundation
 import Testing
 @preconcurrency import JOSESwift
@@ -247,3 +248,4 @@ private extension OpenId4VciService {
         return try await initSecurityKeys(configuration, clientId: "test-client", issueReq: &issueReq).0
     }
 }
+#endif

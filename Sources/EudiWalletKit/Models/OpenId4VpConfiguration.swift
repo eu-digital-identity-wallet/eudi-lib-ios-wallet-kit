@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vp
 import Foundation
 import Copyable
 import struct OpenID4VP.PreregisteredClient
@@ -166,3 +167,4 @@ extension PreregisteredClient {
 		self.init(clientId: clientId, legalName: verifierLegalName, jarSigningAlg: jarSigningAlg, jwkSetSource: WebKeySource.passByValue(webKeys: webKeys))
 	}
 }
+#endif

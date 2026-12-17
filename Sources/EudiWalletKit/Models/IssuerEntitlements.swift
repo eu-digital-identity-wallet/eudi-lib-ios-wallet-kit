@@ -23,6 +23,7 @@ enum IssuerEntitlements {
 	static let nonQEaa = "\(base)/Non_Q_EAA_Provider"
 }
 
+#if openid4vci
 /// The provider role required by an offered attestation.
 /// PID offers require PID registration. Other offers accept any EAA provider role:
 /// the registrar's role need not match the wallet's local attestation classification.
@@ -56,3 +57,4 @@ extension WrpRegistrationPolicy {
 		}.filter { !$0.isMetBy(entitlements ?? []) })
 	}
 }
+#endif

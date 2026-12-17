@@ -1,3 +1,4 @@
+#if openid4vci
 import Foundation
 import OpenID4VCI
 import Testing
@@ -71,3 +72,4 @@ private actor AuthorizationMetadataNetworking: Networking {
         try await data(from: #require(request.url))
     }
 }
+#endif

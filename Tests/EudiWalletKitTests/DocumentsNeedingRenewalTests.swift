@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import CryptoKit
 import Testing
@@ -402,3 +403,4 @@ private actor RenewalTestSecureArea: SecureArea {
         return try await base.getKeyBatchInfo(id: id)
     }
 }
+#endif

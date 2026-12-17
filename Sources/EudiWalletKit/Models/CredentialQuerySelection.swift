@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import OpenID4VP
 
@@ -53,3 +54,4 @@ public struct CredentialQuerySelection: Sendable {
         return CredentialSelectionSet(selected)
     }
 }
+#endif

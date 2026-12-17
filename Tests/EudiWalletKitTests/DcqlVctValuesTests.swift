@@ -14,6 +14,7 @@
  limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import Testing
 import OpenID4VP
@@ -101,3 +102,4 @@ struct DcqlVctValuesTests {
     }
 
 }
+#endif

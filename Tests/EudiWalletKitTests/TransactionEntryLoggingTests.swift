@@ -2,12 +2,15 @@ import Foundation
 import Testing
 import MdocDataModel18013
 import MdocDataTransfer18013
+#if openid4vp
 import struct OpenID4VP.DCQL
 import struct OpenID4VP.ClaimPath
+#endif
 @testable import EudiWalletKit
 
 @Suite("Transaction entry logging")
 struct TransactionEntryLoggingTests {
+    #if openid4vp
     @Test("Requested claims include every DCQL alternative, including unavailable credential types")
     func allAlternatives() throws {
         let dcql = try JSONDecoder().decode(DCQL.self, from: Data(#"""
@@ -49,6 +52,7 @@ struct TransactionEntryLoggingTests {
         let path = ClaimPath([.claim(name: "0"), .arrayElement(index: 2), .allArrayElements, .claim(name: "")])
         #expect(path.mdocClaimPath.openID4VPClaimPath == path)
     }
+    #endif
 
     @Test("Requested claims survive a failed presentation and a successful retry")
     func lifecycle() throws {

@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import CryptoKit
 import Testing
@@ -291,3 +292,4 @@ private actor TransactionServiceNetwork: Networking {
         return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
+#endif

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#if openid4vci
 import Foundation
 import OpenID4VCI
 import Testing
@@ -73,3 +74,4 @@ struct CredentialOfferErrorRecoveryTests {
 		#expect(recovered.localizedDescription == original.localizedDescription)
 	}
 }
+#endif

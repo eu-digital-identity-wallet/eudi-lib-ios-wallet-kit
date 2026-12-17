@@ -1,3 +1,4 @@
+#if openid4vci
 import Testing
 
 /// These suites share process-wide metadata caches. Serialize them together so
@@ -11,3 +12,4 @@ struct MetadataCacheTests {
     @Suite("Reissuance of a stored document") struct ReissueDocumentTests {}
     @Suite("OpenID4VCI service utility coverage") struct VciServiceUtilityCoverageTests {}
 }
+#endif

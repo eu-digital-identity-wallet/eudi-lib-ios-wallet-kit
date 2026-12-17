@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import MdocDataModel18013
 
 /// Per document configuration for wallet initiated issuance.
@@ -32,3 +33,4 @@ public struct DocumentIssuanceConfiguration: Sendable {
 		self.keyOptions = keyOptions
 	}
 }
+#endif

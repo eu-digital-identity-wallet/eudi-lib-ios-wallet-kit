@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import CryptoKit
 import Testing
@@ -236,3 +237,4 @@ private actor BatchUnlockRecordingSecureArea: SecureArea {
     }
     func getStorage() async -> any SecureKeyStorage { await base.getStorage() }
 }
+#endif

@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci
 import Testing
 import Foundation
 import OpenID4VCI
@@ -94,3 +95,4 @@ struct AuthorizationLifetimeTests {
 		#expect(metadata.storedAuthorizationLifetime == nil)
 	}
 }
+#endif
