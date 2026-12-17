@@ -64,6 +64,7 @@ public struct IdentityDocument: Sendable {
             if #available(iOS 27.3, *) {
                 return VerifiableCredentialRegistration(
                     verifiableCredentialTypes: [type],
+                    supportedIssuerKeyIdentifiers: [],
                     supportedAuthorityKeyIdentifiers: [],
                     documentIdentifier: id,
                     invalidationDate: validUntil
