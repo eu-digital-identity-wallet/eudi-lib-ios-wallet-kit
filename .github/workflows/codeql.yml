@@ -1,0 +1,87 @@
+# CodeQL advanced setup for this repository.
+# Replaces GitHub's "default setup" code scanning (languages: swift,
+# actions, ruby).
+#
+# History:
+#
+# 1. The original GitHub-managed macOS runner's Swift toolchain (6.3.3)
+#    was older than this package's declared swift-tools-version (6.4)
+#    in Package.swift, so `swift build` failed during the CodeQL
+#    autobuild step with:
+#      error: package 'eudi-lib-ios-wallet-kit' is using Swift tools
+#      version 6.4.0 but the installed version is 6.3.3
+#
+# 2. Switching to the project's own self-hosted `xcode-27` runner
+#    (matching swift.yml) hit a different failure:
+#      posix_spawn error: Bad CPU type in executable (86)
+#    on /usr/bin/sandbox-exec. Per GitHub's official changelog
+#    (2026-10-19, "CodeQL changes for macOS 27, Xcode 27, and Swift 6.4":
+#    https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/),
+#    starting with macOS 27 / Xcode 27, Apple no longer ships an x86_64
+#    slice in some system binaries CodeQL's tracer depends on, so traced
+#    extraction is NOT supported on Xcode 27 at all. We confirmed the
+#    `xcode-27` self-hosted runner only has Xcode 27.x installed (no
+#    26.x available), so it cannot be used for Swift CodeQL analysis.
+#
+# 3. Resolution: run the swift job on the GitHub-hosted `macos-15`
+#    runner instead, which has Xcode 26.0-26.3 installed. Pinning
+#    xcode-version to 26.3 via maxim-lobanov/setup-xcode avoids both
+#    the toolchain-too-old issue (1) and the Xcode 27 tracer issue (2).
+#
+# actions and ruby don't require a build and run on ubuntu-latest with
+# build-mode: none.
+name: "CodeQL"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: '20 14 * * 1'
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: swift
+            build-mode: autobuild
+            os: macos-15
+          - language: actions
+            build-mode: none
+            os: ubuntu-latest
+          - language: ruby
+            build-mode: none
+            os: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Xcode
+        if: matrix.language == 'swift'
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: '26.3'
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
