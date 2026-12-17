@@ -28,6 +28,9 @@ public struct TrustConfiguration: Sendable {
 	public let defaultPolicy: TrustPolicy
 	/// Per doc-type overrides of `defaultPolicy`, keyed by doc type.
 	public let docTypePolicies: [String: TrustPolicy]
+	/// Credential issuer URLs that may sign an SD-JWT VC with a key from their JWT VC Issuer Metadata, keyed by doc type (`vct`).
+	/// An issued SD-JWT VC without `x5c` from any other issuer is an issuer trust failure under the doc type's policy. Empty by default.
+	public let sdJwtMetadataKeyIssuers: [String: [String]]
 	/// Require signed metadata
 	public let requireSignedMetadata: Bool
 	/// The trust policy applied to document status token validation.
@@ -71,6 +74,7 @@ public struct TrustConfiguration: Sendable {
 		fallbackTrustSource: TrustSource? = nil,
 		defaultPolicy: TrustPolicy = .enforce,
 		docTypePolicies: [String: TrustPolicy] = [:],
+		sdJwtMetadataKeyIssuers: [String: [String]] = [:],
 		requireSignedMetadata: Bool = true,
 		statusTrustPolicy: TrustPolicy = .enforce,
 		readerTrustPolicy: TrustPolicy = .enforce,
@@ -80,6 +84,7 @@ public struct TrustConfiguration: Sendable {
 	) {
 		self.defaultPolicy = defaultPolicy
 		self.docTypePolicies = docTypePolicies
+		self.sdJwtMetadataKeyIssuers = sdJwtMetadataKeyIssuers
 		self.requireSignedMetadata = requireSignedMetadata
 		self.statusTrustPolicy = statusTrustPolicy
 		self.readerTrustPolicy = readerTrustPolicy
@@ -113,6 +118,7 @@ public struct TrustConfiguration: Sendable {
 		rootIaca: [[Data]],
 		defaultPolicy: TrustPolicy = .enforce,
 		docTypePolicies: [String: TrustPolicy] = [:],
+		sdJwtMetadataKeyIssuers: [String: [String]] = [:],
 		requireSignedMetadata: Bool = true,
 		statusTrustPolicy: TrustPolicy = .enforce,
 		readerTrustPolicy: TrustPolicy = .enforce,
@@ -122,6 +128,7 @@ public struct TrustConfiguration: Sendable {
 	) {
 		self.defaultPolicy = defaultPolicy
 		self.docTypePolicies = docTypePolicies
+		self.sdJwtMetadataKeyIssuers = sdJwtMetadataKeyIssuers
 		self.requireSignedMetadata = requireSignedMetadata
 		self.statusTrustPolicy = statusTrustPolicy
 		self.readerTrustPolicy = readerTrustPolicy

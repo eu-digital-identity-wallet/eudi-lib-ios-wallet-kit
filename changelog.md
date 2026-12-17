@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Handle an issued SD-JWT VC without `x5c` as an issuer trust failure: `.trustError` under `.enforce`, a logged warning under `.warning`. Add `TrustConfiguration.sdJwtMetadataKeyIssuers`, empty by default, to list per doc type the credential issuers that may sign with a key from their JWT VC Issuer Metadata.
 - `deleteDocument(id:status:)` removes a pending document, which is kept in memory only, without calling the storage service. Deleting pending documents no longer logs a `credentialDeletion` transaction.
 
 ## v1.3.2
