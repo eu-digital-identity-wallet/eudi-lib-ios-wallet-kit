@@ -179,6 +179,30 @@ struct DocumentsNeedingRenewalTests {
         try await session.sendResponse(userAccepted: false, itemsToSend: [:])
     }
 
+    @Test("If the consent options can't be rebuilt, the new matches can't be sent, but the user can decline")
+    func clearsSelectionsWhenConsentOptionsFail() async throws {
+        let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
+        let service = try #require(session.presentationService as? OpenId4VpService)
+        await storage.set([try await makeDocument(policy: .oneTimeUse, used: false)])
+        await RenewalTestSecureArea.shared.failKeyBatchRead(after: 2)
+        await #expect { try await wallet.continuePresentation(session) } throws: { ($0 as? WalletError)?.code == .noDocumentsAvailable }
+        await RenewalTestSecureArea.shared.failKeyBatchRead(after: nil)
+        #expect(service.credentialSelections.isEmpty)
+        try await session.sendResponse(userAccepted: false, itemsToSend: [:])
+    }
+
+    @Test("A presentation with no document needing renewal can't be continued")
+    func refusesContinuationWithoutRenewal() async throws {
+        let storage = RenewalTestStorage()
+        let wallet = try makeWallet(storage: storage)
+        await storage.set([try await makeDocument(policy: .rotateUse, used: false)])
+        try await wallet.loadAllDocuments()
+        let session = await wallet.beginPresentation(flow: .openid4vp(qrCode: Data(Self.requestURL().utf8)))
+        _ = try #require(await session.receiveRequest())
+
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+    }
+
     @Test("A key stays unlocked while its credential is unchanged, and is unlocked again when the credential is replaced")
     func resetsUnlockOnlyForReplacedCredential() async throws {
         let storage = RenewalTestStorage()
@@ -191,12 +215,14 @@ struct DocumentsNeedingRenewalTests {
         let service = try #require(session.presentationService as? OpenId4VpService)
         #expect(service.unlockedDocumentIds == [valid.id])
 
+        session.documentIdsNeedingRenewal = ["renewed elsewhere"]
         _ = try await wallet.continuePresentation(session)
         #expect(service.unlockedDocumentIds == [valid.id])
 
         try await RenewalTestSecureArea.shared.deleteKeyBatch(id: valid.id, startIndex: 0, batchSize: 1)
         try await RenewalTestSecureArea.shared.deleteKeyInfo(id: valid.id)
         await storage.set([try await makeDocument(id: valid.id, policy: .rotateUse, used: false)])
+        session.documentIdsNeedingRenewal = ["renewed elsewhere"]
         _ = try await wallet.continuePresentation(session)
         #expect(service.unlockedDocumentIds.isEmpty)
     }
@@ -349,6 +375,7 @@ private actor RenewalTestSecureArea: SecureArea {
     static let supportedEcCurves: [CoseEcCurve] = [.P256]
     static let shared = RenewalTestSecureArea(storage: InMemorySecureKeyStorage())
     private let base: SoftwareSecureArea
+    private var keyBatchReadsBeforeFailure: Int?
 
     init(storage: any SecureKeyStorage) { base = .create(storage: storage) }
     nonisolated static func create(storage: any SecureKeyStorage) -> Self { .init(storage: storage) }
@@ -366,4 +393,12 @@ private actor RenewalTestSecureArea: SecureArea {
         try await base.keyAgreement(id: id, index: index, publicKey: publicKey, unlockData: unlockData, authenticationContext: authenticationContext)
     }
     func getStorage() async -> any SecureKeyStorage { await base.getStorage() }
+    func failKeyBatchRead(after reads: Int?) { keyBatchReadsBeforeFailure = reads }
+    func getKeyBatchInfo(id: String) async throws -> KeyBatchInfo {
+        if let reads = keyBatchReadsBeforeFailure {
+            keyBatchReadsBeforeFailure = reads - 1
+            if reads == 0 { throw WalletError(description: "Key batch info is unavailable", code: .internalError) }
+        }
+        return try await base.getKeyBatchInfo(id: id)
+    }
 }

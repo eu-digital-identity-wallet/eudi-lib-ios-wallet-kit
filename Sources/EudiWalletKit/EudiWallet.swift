@@ -839,13 +839,16 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 	///
 	/// ``PresentationSession/disclosedDocumentSets`` is rebuilt for the renewed documents, with every claim selected.
 	/// Until this succeeds, the user can only decline: earlier matches are cleared first.
-	/// - Throws: An error if the request was already answered, or if the documents no longer satisfy it. The user can still decline in the second case.
+	/// - Throws: An error if no document needed renewal, if the request was already answered, or if the documents no longer satisfy it. The user can still decline in the last case.
 	public func continuePresentation(_ session: PresentationSession) async throws -> [UserRequestInfo] {
 		guard let service = session.presentationService as? OpenId4VpService else {
 			throw WalletError(description: "Only an OpenID4VP presentation can continue after renewal", code: .internalError)
 		}
 		guard session.storageManager === storage else {
 			throw WalletError(description: "The presentation belongs to another wallet", code: .internalError)
+		}
+		guard !session.documentIdsNeedingRenewal.isEmpty else {
+			throw WalletError(description: "No document of the presentation needed renewal", code: .internalError)
 		}
 		try session.beginOperation()
 		defer { session.endOperation() }
@@ -856,7 +859,12 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		session.docIdToPresentInfo = docIdToPresentInfo
 		session.documentKeyIndexes = parameters.documentKeyIndexes
 		session.documentIdsNeedingRenewal = idsNeedingRenewal
-		try await session.decodeRequest(requests)
+		do {
+			try await session.decodeRequest(requests)
+		} catch {
+			try? service.clearMatches()
+			throw error
+		}
 		return requests
 	}
 
