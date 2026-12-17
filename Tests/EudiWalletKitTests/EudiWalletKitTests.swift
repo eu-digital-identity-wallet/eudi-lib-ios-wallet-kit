@@ -509,10 +509,11 @@ struct EudiWalletKitTests {
 			metadataURL: try JSONSerialization.data(withJSONObject: ["issuer": issuerURL, "jwks_uri": jwksURL.absoluteString]),
 			jwksURL: try JSONSerialization.data(withJSONObject: ["keys": [jwk]])
 		])
+		let docType = "urn:eu:europa:ec:eudi:pid:1"
 		#if canImport(EudiEtsi1196x2)
-		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource, sdJwtMetadataKeyIssuers: [docType: [issuerURL]])
 		#else
-		let trustConfig = TrustConfiguration(rootIaca: [])
+		let trustConfig = TrustConfiguration(rootIaca: [], sdJwtMetadataKeyIssuers: [docType: [issuerURL]])
 		#endif
 		let storage = try SwiftDataStorageService(isStoredInMemoryOnly: true)
 		let wallet = try EudiWallet(
@@ -531,7 +532,6 @@ struct EudiWalletKitTests {
 		let holderKey = try #require(keys.first)
 		let holderJwk = ["kty": "EC", "crv": "P-256",
 			"x": Data(holderKey.x).base64URLEncodedString(), "y": Data(holderKey.y).base64URLEncodedString()]
-		let docType = "urn:eu:europa:ec:eudi:pid:1"
 		let header = Data(#"{"alg":"ES256","typ":"dc+sd-jwt"}"#.utf8).base64URLEncodedString()
 		let payload = try JSONSerialization.data(withJSONObject: [
 			"iss": issuerURL, "vct": docType, "_sd_alg": "sha-256", "cnf": ["jwk": holderJwk]
@@ -599,6 +599,55 @@ struct EudiWalletKitTests {
 		} catch let error as WalletError {
 			#expect(error.code.rawValue == WalletError.Code.unsupportedAlgorithm.rawValue)
 			#expect(error.context["algorithm"] == "none")
+		}
+	}
+
+	@Test("Issued SD-JWT without x5c is an issuer trust failure by default")
+	func testRejectsIssuedSdJwtWithoutX5cByDefault() async throws {
+		#if canImport(EudiEtsi1196x2)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource)
+		#else
+		let trustConfig = TrustConfiguration(rootIaca: [])
+		#endif
+		let (service, document, publicKey, networking) = try makeSdJwtWithoutX5c(trustConfig: trustConfig)
+
+		do {
+			try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [publicKey])
+			Issue.record("Expected an issued SD-JWT without x5c to be rejected")
+		} catch let error as WalletError {
+			#expect(error.code.rawValue == WalletError.Code.trustError.rawValue)
+			#expect(error.context["issuer"] == "https://issuer.example/tenant")
+			#expect(error.context["docType"] == "urn:eudi:pid:1")
+		}
+		#expect(await networking.requests.isEmpty)
+	}
+
+	@Test("Issued SD-JWT without x5c uses metadata keys only for a listed issuer and doc type, or under the warning policy", arguments: [
+		(["urn:eudi:pid:1": ["https://issuer.example/tenant"]], TrustPolicy.enforce, true),
+		(["urn:eudi:pid:1": ["https://issuer.example/tenant/"]], .enforce, true),
+		(["urn:eudi:pid:1": ["https://other.example/tenant"]], .enforce, false),
+		(["urn:eudi:pid:de:1": ["https://issuer.example/tenant"]], .enforce, false),
+		([:], .warning, true)
+	])
+	func testIssuedSdJwtWithoutX5cFollowsMetadataKeyIssuers(metadataKeyIssuers: [String: [String]], policy: TrustPolicy, accepted: Bool) async throws {
+		#if canImport(EudiEtsi1196x2)
+		let trustConfig = TrustConfiguration(trustSource: ReferenceTrustTestFixtures.trustSource, defaultPolicy: policy, sdJwtMetadataKeyIssuers: metadataKeyIssuers)
+		#else
+		let trustConfig = TrustConfiguration(rootIaca: [], defaultPolicy: policy, sdJwtMetadataKeyIssuers: metadataKeyIssuers)
+		#endif
+		let (service, document, publicKey, networking) = try makeSdJwtWithoutX5c(trustConfig: trustConfig)
+
+		if accepted {
+			try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [publicKey])
+			#expect(await networking.requests.count == 2)
+		} else {
+			do {
+				try await service.validateIssuedDocuments(document, batch: nil, publicKeys: [publicKey])
+				Issue.record("Expected an issued SD-JWT without x5c to be rejected")
+			} catch let error as WalletError {
+				#expect(error.code.rawValue == WalletError.Code.trustError.rawValue)
+			}
+			#expect(await networking.requests.isEmpty)
 		}
 	}
 
@@ -754,6 +803,40 @@ struct EudiWalletKitTests {
 		issuerJwtParts[2] = ""
 		sdJwtParts[0] = issuerJwtParts.joined(separator: ".")
 		return Data(sdJwtParts.joined(separator: "~").utf8)
+	}
+
+	/// A service for the issuer https://issuer.example/tenant and an issued urn:eudi:pid:1 SD-JWT VC without x5c, signed with the key of its JWT VC Issuer Metadata
+	private func makeSdJwtWithoutX5c(trustConfig: TrustConfiguration) throws -> (service: OpenId4VciService, document: WalletStorage.Document, publicKey: Data, networking: SdJwtIssuerTestNetworking) {
+		let issuerURL = "https://issuer.example/tenant"
+		let metadataURL = try #require(URL(string: "https://issuer.example/.well-known/jwt-vc-issuer/tenant"))
+		let jwksURL = try #require(URL(string: "https://issuer.example/keys"))
+		let signingKey = P256.Signing.PrivateKey()
+		let coordinates = signingKey.publicKey.x963Representation.dropFirst()
+		let jwk = ["kty": "EC", "crv": "P-256", "x": coordinates.prefix(32).base64URLEncodedString(), "y": coordinates.suffix(32).base64URLEncodedString()]
+		let networking = SdJwtIssuerTestNetworking(responses: [
+			metadataURL: try JSONSerialization.data(withJSONObject: ["issuer": issuerURL, "jwks_uri": jwksURL.absoluteString]),
+			jwksURL: try JSONSerialization.data(withJSONObject: ["keys": [jwk]])
+		])
+		let wallet = try EudiWallet(
+			eudiWalletConfig: EudiWalletConfiguration(serviceName: "test.sd-jwt-without-x5c"),
+			trustConfig: trustConfig, storageService: try SwiftDataStorageService(isStoredInMemoryOnly: true), networking: networking,
+			secureAreas: [KeyAttestationTestSecureArea.shared]
+		)
+		let service = try wallet.registerOpenId4VciService(name: UUID().uuidString, config: OpenId4VciConfiguration(credentialIssuerURL: issuerURL))
+		let holderCoordinates = P256.Signing.PrivateKey().publicKey.x963Representation.dropFirst()
+		let holderX = holderCoordinates.prefix(32)
+		let holderY = holderCoordinates.suffix(32)
+		let holderJwk = ["kty": "EC", "crv": "P-256", "x": holderX.base64URLEncodedString(), "y": holderY.base64URLEncodedString()]
+		let header = Data(#"{"alg":"ES256","typ":"dc+sd-jwt"}"#.utf8).base64URLEncodedString()
+		let payload = try JSONSerialization.data(withJSONObject: [
+			"iss": issuerURL, "vct": "urn:eudi:pid:1", "_sd_alg": "sha-256", "cnf": ["jwk": holderJwk]
+		]).base64URLEncodedString()
+		let signingInput = "\(header).\(payload)"
+		let signature = try signingKey.signature(for: Data(signingInput.utf8)).rawRepresentation.base64URLEncodedString()
+		let document = WalletStorage.Document(id: UUID().uuidString, docType: "urn:eudi:pid:1", docDataFormat: .sdjwt,
+			data: Data("\(signingInput).\(signature)~".utf8), docKeyInfo: nil, createdAt: .now, metadata: nil, displayName: nil, status: .issued)
+		let publicKey = Data(CoseKey(x: [UInt8](holderX), y: [UInt8](holderY), crv: .P256).encode(options: CBOROptions()))
+		return (service, document, publicKey, networking)
 	}
 
 	private func makeSdJwtIssuerMetadata(forResource resourceName: String, issuerURL: String) throws -> Data {

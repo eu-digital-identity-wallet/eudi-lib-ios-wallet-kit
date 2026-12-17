@@ -1648,6 +1648,7 @@ public actor OpenId4VciService {
 			try await validateSdJwtIssuerTrust(x5cChain: x5cChain, docType: document.docType)
 			issuerKey = try getIssuerKey(from: x5cChain)
 		} else {
+			try validateSdJwtMetadataKeyIssuer(expectedIssuer, docType: document.docType)
 			let metadataFetcher = SdJwtVcIssuerMetaDataFetcher(session: SdJwtIssuerNetworking(networking: networking))
 			let metadata = try await metadataFetcher.fetchIssuerMetaData(issuer: expectedIssuer)
 			// A kid is recommended, not required (SD-JWT VC, JWT VC Issuer Metadata).
@@ -1787,6 +1788,20 @@ public actor OpenId4VciService {
 		var message = "Issued SD-JWT issuer certificate chain is not trusted"
 		if let reason { message += ": \(reason)" }
 		throw WalletError(description: message, code: .trustError)
+	}
+
+	/// An issued SD-JWT without x5c is an issuer trust failure, unless its issuer may use metadata keys for the doc type.
+	private func validateSdJwtMetadataKeyIssuer(_ issuer: URL, docType: String) throws {
+		let issuers = trustConfig.sdJwtMetadataKeyIssuers[docType] ?? []
+		guard !issuers.contains(where: { URL(string: $0).map { normalized(url: $0) } == normalized(url: issuer) }) else { return }
+		guard trustConfig.policy(for: docType) == .enforce else {
+			logger.warning("Issued SD-JWT has no x5c certificate chain and its issuer may not use metadata keys", metadata: [
+				"issuer.url": "\(issuer.absoluteString, sensitivity: .sensitive)",
+				"credential.type": "\(docType, sensitivity: .sensitive)"
+			])
+			return
+		}
+		throw WalletError(description: "Issued SD-JWT has no x5c certificate chain and its issuer may not use JWT VC Issuer Metadata keys for \(docType)", code: .trustError, context: ["issuer": issuer.absoluteString, "docType": docType])
 	}
 
 	private func normalized(url: URL) -> String {

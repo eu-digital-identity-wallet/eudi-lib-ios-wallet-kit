@@ -1,5 +1,6 @@
-## v1.4.2
+## v1.4.3
 
+- Handle an issued SD-JWT VC without `x5c` as an issuer trust failure: `.trustError` under `.enforce`, a logged warning under `.warning`. Add `TrustConfiguration.sdJwtMetadataKeyIssuers`, empty by default, to list per doc type the credential issuers that may sign with a key from their JWT VC Issuer Metadata.
 - When the wallet cannot satisfy an OpenID4VP query, preserve the query error (such as `.credentialNotFound`) even when the verifier presents a registration certificate. The verifier receives `access_denied` instead of `invalid_request`. The registration validator records an `.other` warning when it cannot check the request scope ([#652](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/652)).
 
 ## v1.4.1
