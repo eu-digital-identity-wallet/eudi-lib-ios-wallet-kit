@@ -116,13 +116,13 @@ extension IdentityDocument {
         }
 		// Add any new requested registrations that are not already stored.
         var registeredTypes = Dictionary(uniqueKeysWithValues: storedRegistrations.map {
-            ($0.documentIdentifier, type(of: $0))
+            ($0.documentIdentifier, Swift.type(of: $0))
         })
         for registration in requested {
             let id = registration.documentIdentifier
-            if let existingType = registeredTypes[id], existingType == type(of: registration) { continue }
+            if let existingType = registeredTypes[id], existingType == Swift.type(of: registration) { continue }
             try await store.addRegistration(registration)
-            registeredTypes[id] = type(of: registration)
+            registeredTypes[id] = Swift.type(of: registration)
         }
     }
 
