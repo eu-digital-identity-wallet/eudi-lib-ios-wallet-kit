@@ -47,6 +47,34 @@ The loading functions automatically update the ``StorageManager`` members. The d
 For other document types the [GenericMdocModel](https://eu-digital-identity-wallet.github.io/eudi-lib-ios-iso18013-data-model/documentation/mdocdatamodel18013/genericmdocmodel) is provided.
 
 
+### Registering Digital Credentials on iOS
+
+On iOS 26 or later, use ``IdentityDocument`` to make wallet documents available through Identity Document Services. Pass the stored document ID and expiration date, or `nil` if the date is unknown.
+
+- For an mdoc, pass its `docType` as `type` and set `isSDJWT` to `false`. Supported types are listed in ``IdentityDocument/mobileDocumentTypes``.
+- For an SD-JWT VC, pass its `vct` as `type` and set `isSDJWT` to `true`. This requires iOS 27.3 or later and a type listed in ``IdentityDocument/verifiableCredentialTypes``.
+
+Use ``IdentityDocument/isSupported`` to check the document type and format before offering registration. The ``IdentityDocument/registration`` property builds the system registration or returns `nil` for an unsupported document. Neither property requests authorization.
+
+**Pass the complete list to ``IdentityDocument/registerDocuments(_:)`` on every sync.** The method skips unsupported documents and removes registrations whose IDs are missing from the supported list. An empty list or a list containing only unsupported documents clears all registrations when authorized.
+
+```swift
+@available(iOS 26.0, *)
+func syncRegistrations(licenseID: String, expires: Date?, otherDocuments: [IdentityDocument]) async throws {
+    let license = IdentityDocument(
+        id: licenseID,
+        type: "org.iso.18013.5.1.mDL",
+        isSDJWT: false,
+        validUntil: expires
+    )
+    try await IdentityDocument.registerDocuments(otherDocuments + [license])
+}
+```
+
+The first registration can prompt for authorization. If a sync throws, retry with the complete list after resolving the error. Registrations with the same ID and registration class are skipped, so remove an existing registration before syncing a changed expiration date.
+
+To remove one registration, call `try await license.removeDocumentRegistration(id: license.id)`. To remove all registrations, call `try await license.removeDocumentRegistrations()`. Both operations leave the wallet documents in storage.
+
 ### Deleting a document
 
 The ``EudiWallet/deleteDocument(id:status:)`` method that deletes a document with the given id.
