@@ -28,6 +28,7 @@ public struct DocPresentInfo: Sendable {
 	public let displayName: String?
 	public let docClaims: [DocClaim]
 	public let typedData: DocTypedData
+	var credentialBatchSize: Int?
 }
 
 public enum DocElements: Identifiable, Sendable {

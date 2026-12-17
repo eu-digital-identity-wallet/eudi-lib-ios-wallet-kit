@@ -88,6 +88,8 @@ public struct WalletError: LocalizedError {
 		case noClientAttestationAlgorithmFound
 		/// invalid Wrprc
 		case invalidWrprc
+		/// A selected document has no usable credential and must be renewed before it is presented
+		case documentNeedsRenewal
 		// internal error
 		case internalError
 	}

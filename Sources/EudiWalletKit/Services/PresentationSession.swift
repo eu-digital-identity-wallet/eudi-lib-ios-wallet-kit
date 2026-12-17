@@ -17,6 +17,7 @@ limitations under the License.
 import Foundation
 import SwiftUI
 import Logging
+import os
 import SensitivityAttribute
 import MdocDataModel18013
 import MdocDataTransfer18013
@@ -54,6 +55,9 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	public var docIdToPresentInfo: [Document.ID: DocPresentInfo]!
 	// map of document id to key index to use
 	public var documentKeyIndexes: [Document.ID: Int]
+	/// Documents offered without a usable credential. They must be renewed before a response includes them.
+	public internal(set) var documentIdsNeedingRenewal = Set<Document.ID>()
+	private let operationLock = OSAllocatedUnfairLock(initialState: false)
 	/// User authentication required
 	public var userAuthenticationRequired: Bool
 	/// Local authentication context owned by the wallet and reused for every device-key operation.
@@ -82,6 +86,20 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 		self.localAuthenticationContext = localAuthenticationContext
 		self.transactionLogger = transactionLogger
 		self.presentationService.transactionLogger = transactionLogger
+	}
+
+	// A response and a rematch can't overlap: credentials are counted as used with the maps of this session.
+	func beginOperation() throws {
+		try operationLock.withLock { inProgress in
+			guard !inProgress else {
+				throw WalletError(description: "A presentation operation is already in progress", code: .invalidQueryResolution)
+			}
+			inProgress = true
+		}
+	}
+
+	func endOperation() {
+		operationLock.withLock { $0 = false }
 	}
 
 	@MainActor
@@ -237,9 +255,10 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 			if newKeyBatchInfo.credentialPolicy == .oneTimeUse {
 				try await storageService?.deleteDocumentCredential(id: id, index: keyIndex)
 				try await secureArea.deleteKeyBatch(id: id, startIndex: keyIndex, batchSize: 1)
-				let remaining: Int? = newKeyBatchInfo.usedCounts.count { $0 == 0 }
-				let uc = remaining.map { try! CredentialsUsageCounts(total: newKeyBatchInfo.usedCounts.count, remaining: $0) }
-				await storageManager?.setUsageCount(uc, id: id)
+				if let storageManager {
+					let usage = try? StorageManager.credentialsUsageCount(for: newKeyBatchInfo, credentialBatchSize: dpi.credentialBatchSize)
+					await storageManager.setUsageCount(usage, id: id)
+				}
 			}
 		}
 	}
@@ -252,6 +271,12 @@ public final class PresentationSession: @unchecked Sendable, ObservableObject {
 	///   - onCancel: Action to perform if the user cancels the biometric authentication
 	///   - onSuccess: Callback invoked on successful response with an optional redirect URL
 	public func sendResponse(userAccepted: Bool, itemsToSend: RequestItems, deviceNameSpacesToSend: RequestDeviceNameSpaces? = nil, requestName: String? = nil, onCancel: (() -> Void)? = nil, onSuccess: (@Sendable (URL?) -> Void)? = nil) async throws {
+		let isOpenId4Vp = presentationService is OpenId4VpService
+		if isOpenId4Vp { try beginOperation() }
+		defer { if isOpenId4Vp { endOperation() } }
+		if userAccepted, !documentIdsNeedingRenewal.isDisjoint(with: itemsToSend.keys) {
+			throw WalletError(description: "A selected document must be renewed before it is presented", code: .documentNeedsRenewal)
+		}
 		do {
 			if presentationService is OpenId4VpService {
 				let authentication = await MainActor.run { readerAuthenticationStatus }
