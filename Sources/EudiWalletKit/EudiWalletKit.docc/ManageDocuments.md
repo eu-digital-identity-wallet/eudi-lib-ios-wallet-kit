@@ -73,7 +73,7 @@ func syncRegistrations(licenseID: String, expires: Date?, otherDocuments: [Ident
 
 The first registration can prompt for authorization. If a sync throws, retry with the complete list after resolving the error. Registrations with the same ID and registration class are skipped, so remove an existing registration before syncing a changed expiration date.
 
-To remove one registration, call `await license.removeDocumentRegistration(id: license.id)`. To remove all registrations, call `await license.removeDocumentRegistrations()`. Both operations leave the wallet documents in storage.
+To remove one registration, call `try await license.removeDocumentRegistration(id: license.id)`. To remove all registrations, call `try await license.removeDocumentRegistrations()`. Both operations leave the wallet documents in storage.
 
 ### Deleting a document
 

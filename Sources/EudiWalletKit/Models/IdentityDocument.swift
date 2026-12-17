@@ -126,27 +126,19 @@ extension IdentityDocument {
         }
     }
 
-    /// Removes the system Digital Credentials registration for one document. Logs any removal error.
+    /// Removes the system Digital Credentials registration for one document.
     ///
     /// - Parameter id: Registered document identifier, such as `DocSummary.documentId`.
     @available(iOS 26.0, *)
-    public func removeDocumentRegistration(id: String) async {
-        do {
-            let store = IdentityDocumentProviderRegistrationStore()
-            try await store.removeRegistration(forDocumentIdentifier: id)
-        } catch {
-            logger.info("An error occurred while removing document registration for \(id): \(error.localizedDescription)")
-        }
+    public func removeDocumentRegistration(id: String) async throws {
+        let store = IdentityDocumentProviderRegistrationStore()
+        try await store.removeRegistration(forDocumentIdentifier: id)
     }
 
     /// Removes all system Digital Credentials registrations for the app.
     @available(iOS 26.0, *)
-    public func removeDocumentRegistrations() async {
-        do {
-            try await Self.registerDocuments([])
-        } catch {
-            documentRegistrationError = error
-        }
+    public func removeDocumentRegistrations() async throws {
+        try await Self.registerDocuments([])
     }
 }
 #endif
