@@ -79,27 +79,6 @@ public enum DocElements: Identifiable, Sendable {
 		case .sdJwt(let sdJwt): return sdJwt.selectedItemsDictionary
 		}
 	}
-
-	/// Paths of the claims the user deselected. An mdoc path starts with the namespace.
-	var deselectedPaths: Set<[String]> {
-		Set(selectableElements.filter { !$0.isSelected() }.map(\.path))
-	}
-
-	func deselect(_ paths: Set<[String]>) {
-		for element in selectableElements where paths.contains(element.path) { element.deselect() }
-	}
-
-	private var selectableElements: [(path: [String], isSelected: () -> Bool, deselect: () -> Void)] {
-		switch self {
-		case .msoMdoc(let mdoc):
-			return mdoc.nameSpacedElements.flatMap { ns in
-				ns.elements.map { e in ([ns.nameSpace, e.elementIdentifier], { e.isSelected }, { e.isSelected = false }) }
-			}
-		case .sdJwt(let sdJwt):
-			func flatten(_ elements: [SdJwtElement]) -> [SdJwtElement] { elements.flatMap { [$0] + flatten($0.nestedElements ?? []) } }
-			return flatten(sdJwt.sdJwtElements).map { e in (e.elementPath, { e.isSelected }, { e.isSelected = false }) }
-		}
-	}
 }
 
 /// Element collection for mso-mdoc document

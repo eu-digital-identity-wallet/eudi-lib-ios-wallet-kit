@@ -837,7 +837,8 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 
 	/// Match the session's request again after documents in ``PresentationSession/documentIdsNeedingRenewal`` were renewed, without fetching it again.
 	///
-	/// ``PresentationSession/disclosedDocumentSets`` is rebuilt for the renewed documents. Claims the user deselected stay deselected.
+	/// ``PresentationSession/disclosedDocumentSets`` is rebuilt for the renewed documents, with every claim selected.
+	/// Until this succeeds, the user can only decline: earlier matches are cleared first.
 	/// - Throws: An error if the request was already answered, or if the documents no longer satisfy it. The user can still decline in the second case.
 	public func continuePresentation(_ session: PresentationSession) async throws -> [UserRequestInfo] {
 		guard let service = session.presentationService as? OpenId4VpService else {
@@ -848,13 +849,14 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		}
 		try session.beginOperation()
 		defer { session.endOperation() }
+		try service.clearMatches()
 		let (parameters, documents, idsNeedingRenewal) = try await prepareServiceDataParameters(format: nil, keepsDocumentNeedingRenewal: keepsDocumentNeedingRenewal)
 		let docIdToPresentInfo = try await storage.getDocIdsToPresentInfo(documents: documents, includingIds: idsNeedingRenewal, uiCulture: eudiWalletConfig.uiCulture)
 		let requests = try await service.matchRequestAgain(with: parameters, documentIdsNeedingRenewal: idsNeedingRenewal)
 		session.docIdToPresentInfo = docIdToPresentInfo
 		session.documentKeyIndexes = parameters.documentKeyIndexes
 		session.documentIdsNeedingRenewal = idsNeedingRenewal
-		try await session.decodeRequestAgain(requests)
+		try await session.decodeRequest(requests)
 		return requests
 	}
 

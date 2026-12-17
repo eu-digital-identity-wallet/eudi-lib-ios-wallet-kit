@@ -291,18 +291,30 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		catch { logger.error("Failed to dispatch error response", metadata: ["error": "\(error.localizedDescription, sensitivity: .sensitive)"]) }
 	}
 
+	/// Clear the matches of the received request, so that only a later rematch allows an accepted response. Declining still works.
+	func clearMatches() throws {
+		try beginRequestOperation()
+		defer { endRequestOperation() }
+		try clearMatchesOfPendingRequest()
+	}
+
+	@discardableResult
+	private func clearMatchesOfPendingRequest() throws -> ResolvedRequestData {
+		guard let resolved = resolvedRequestData, !isRequestAnswered else {
+			throw WalletError(description: "No presentation request to match", code: .internalError)
+		}
+		credentialSelections = [:]; transactionAssignments = [:]; transactionDataByRequest = [:]
+		transactionEligibleDocumentIds = []
+		return resolved
+	}
+
 	/// Match the received request again with new transfer data, for example after documents were renewed.
 	func matchRequestAgain(with parameters: InitializeTransferData, documentIdsNeedingRenewal: Set<Document.ID>) async throws -> [UserRequestInfo] {
 		try beginRequestOperation()
 		defer { endRequestOperation() }
-		guard let resolved = resolvedRequestData, !isRequestAnswered else {
-			throw WalletError(description: "No presentation request to match", code: .internalError)
-		}
+		let resolved = try clearMatchesOfPendingRequest()
 		let previous = transferInfo
 		let updated = try await parameters.toInitializeTransferInfo()
-		// If the documents no longer match, nothing selected before can be sent.
-		credentialSelections = [:]; transactionAssignments = [:]; transactionDataByRequest = [:]
-		transactionEligibleDocumentIds = []
 		transferInfo = updated
 		self.documentIdsNeedingRenewal = documentIdsNeedingRenewal
 		// A credential is bound to its key, so a different credential means a different key, even at the same index.

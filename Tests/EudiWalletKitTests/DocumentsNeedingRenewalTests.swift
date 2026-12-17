@@ -119,7 +119,7 @@ struct DocumentsNeedingRenewalTests {
         #expect(await session.receiveRequest() == nil)
     }
 
-    @Test("The consent options show the renewed document and keep the user's deselection, without reloading the models")
+    @Test("The consent options show the renewed document, without reloading the models")
     func refreshesConsentOptions() async throws {
         let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
         let givenName = try #require(await elements(session).first { $0.elementPath == ["given_name"] })
@@ -130,7 +130,7 @@ struct DocumentsNeedingRenewalTests {
         _ = try await wallet.continuePresentation(session)
 
         #expect(await session.disclosedDocumentSets.flatMap(\.docElements).map(\.docId) == [renewed.id])
-        #expect(await elements(session).filter(\.isSelected).map(\.elementPath) == [["family_name"]])
+        #expect(await elements(session).allSatisfy(\.isSelected))
         #expect(session.docIdToPresentInfo[renewed.id] != nil)
     }
 
@@ -162,6 +162,17 @@ struct DocumentsNeedingRenewalTests {
         let service = try #require(session.presentationService as? OpenId4VpService)
         #expect(!service.credentialSelections.isEmpty)
         await storage.set([try await makeDocument(policy: .oneTimeUse, used: false, vct: "urn:other:1")])
+
+        await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
+        #expect(service.credentialSelections.isEmpty)
+        try await session.sendResponse(userAccepted: false, itemsToSend: [:])
+    }
+
+    @Test("If the documents can't be loaded again, earlier selections can't be sent, but the user can decline")
+    func clearsSelectionsWhenReloadFails() async throws {
+        let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
+        let service = try #require(session.presentationService as? OpenId4VpService)
+        await storage.set([])
 
         await #expect(throws: WalletError.self) { try await wallet.continuePresentation(session) }
         #expect(service.credentialSelections.isEmpty)
