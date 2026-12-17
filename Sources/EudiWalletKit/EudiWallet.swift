@@ -767,13 +767,23 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		var docKeyInfos = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.docKeyInfo))
 		var docData = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.doc))
 		var documentKeyIndexes = docData.mapValues { _ in 0 }
+		var jwtHashingAlgs = [String: String]()
 		for doc0 in docs {
 			// find the credential to use based on usage counts and policy
 			guard let dkid = docKeyInfos[doc0.id], let dki = DocKeyInfo(from: dkid) else { docKeyInfos[doc0.id] = nil; continue }
 			let kbi = try await SecureAreaRegistry.shared.get(name: dki.secureAreaName).getKeyBatchInfo(id: doc0.id)
+			let omitsExpiry: Bool
+			if doc0.docDataFormat == .sdjwt, let claims = SdJwtUtils.recreateSdJwtClaims(docData: doc0.data) {
+				jwtHashingAlgs[doc0.id] = claims.hashingAlg
+				omitsExpiry = !claims.json["exp"].exists()
+			} else {
+				omitsExpiry = false
+			}
 			let hasValidExpiry = await MainActor.run {
-				guard let validUntil = self.storage.getDocumentModel(id: doc0.id)?.validUntil else { return false }
-				return validUntil >= .now
+				guard let model = self.storage.getDocumentModel(id: doc0.id) else { return false }
+				if let validUntil = model.validUntil { return validUntil >= .now }
+				// Exhausted credentials also have a nil validUntil.
+				return omitsExpiry && model.credentialsUsageCounts?.remaining != 0
 			}
 			guard hasValidExpiry else {
 				docKeyInfos[doc0.id] = nil
@@ -801,7 +811,6 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let docMetadata = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.metadata))
 		let idsToDocTypes = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0.docType) })
 		let docDisplayNames = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, $0.getClaimDisplayNames(eudiWalletConfig.uiCulture)) })
-		let jwtHashingAlgs = Dictionary(uniqueKeysWithValues: docs.map { ($0.id, SdJwtUtils.getHashingAlgorithm(doc: $0))}).compactMapValues { $0 }
 		let dataFormats = Dictionary(uniqueKeysWithValues: idsToDocData.map(\.fmt))
 		let deviceAuthMethod = eudiWalletConfig.deviceAuthMethod.rawValue
 		parameters = InitializeTransferData(dataFormats: dataFormats, documentData: docData, documentKeyIndexes: documentKeyIndexes, docMetadata: docMetadata, docDisplayNames: docDisplayNames, docKeyInfos: docKeyInfos, trustValidator: trustConfig.accessTrustManager, deviceAuthMethod: deviceAuthMethod, idsToDocTypes: idsToDocTypes, hashingAlgs: jwtHashingAlgs, bleTransferMode: bleTransferMode, zkSystemRepository: zkSystemRepository)

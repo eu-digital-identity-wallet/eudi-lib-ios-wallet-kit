@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Offer SD-JWT credentials without an `exp` claim for presentation while they have uses remaining ([#648](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/648)).
 - `deleteDocument(id:status:)` removes a pending document, which is kept in memory only, without calling the storage service. Deleting pending documents no longer logs a `credentialDeletion` transaction.
 
 ## v1.3.2
