@@ -19,7 +19,7 @@ import Foundation
 import IdentityDocumentServices
 
 /// Describes a wallet document for registration with Identity Document Services.
-public struct IdentityDocument {
+public struct IdentityDocument: Sendable {
     public let id: String
     public let type: String
     public let isSDJWT: Bool
@@ -82,13 +82,24 @@ public struct IdentityDocument {
 }
 
 extension IdentityDocument {
+    private static let registrationGate = RegistrationGate()
+
     /// Synchronizes system Digital Credentials registrations with the supplied documents. An empty array removes all registrations.
+    ///
+    /// Syncs and removals in this process run one at a time, including while awaiting the store.
     ///
     /// - Parameter documents: The complete list of documents to register. Unsupported documents are skipped.
     ///   The store removes registrations whose IDs are absent from the supported list.
     /// - Throws: An authorization or registration-store error. A retry reconciles any changes made before the error.
     @available(iOS 26.0, *)
     public static func registerDocuments(_ documents: [IdentityDocument]) async throws {
+        try await registrationGate.run {
+            try await synchronizeRegistrations(documents)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private static func synchronizeRegistrations(_ documents: [IdentityDocument]) async throws {
         let requested = documents.compactMap(\.registration)
         let store = IdentityDocumentProviderRegistrationStore()
         let requestedDocumentIds = Set(requested.map(\.documentIdentifier))
@@ -110,11 +121,11 @@ extension IdentityDocument {
         @unknown default:
             throw RegistrationError.unknown
         }
-		// Remove any stored registrations that are no longer requested.
+        // Remove any stored registrations that are no longer requested.
         for registration in storedRegistrations where !requestedDocumentIds.contains(registration.documentIdentifier) {
             try await store.removeRegistration(forDocumentIdentifier: registration.documentIdentifier)
         }
-		// Add any new requested registrations that are not already stored.
+        // Add any new requested registrations that are not already stored.
         var registeredTypes = Dictionary(uniqueKeysWithValues: storedRegistrations.map {
             ($0.documentIdentifier, Swift.type(of: $0))
         })
@@ -131,8 +142,10 @@ extension IdentityDocument {
     /// - Parameter id: Registered document identifier, such as `DocSummary.documentId`.
     @available(iOS 26.0, *)
     public func removeDocumentRegistration(id: String) async throws {
-        let store = IdentityDocumentProviderRegistrationStore()
-        try await store.removeRegistration(forDocumentIdentifier: id)
+        try await Self.registrationGate.run {
+            let store = IdentityDocumentProviderRegistrationStore()
+            try await store.removeRegistration(forDocumentIdentifier: id)
+        }
     }
 
     /// Removes all system Digital Credentials registrations for the app.
