@@ -72,7 +72,9 @@ public actor WrpVpRegistrationValidator {
 		let message = "verifier_info has no WRPRC"
 		wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .wrprcMissing, message: message))
 		return trustConfig.wrprcVpTrustPolicy == .enforce ?
-			.notGranted(error: .init(message)) :
+			.notGranted(
+				error: .init(message, underlyingError: WalletError(description: message, code: .invalidWrprc))
+			) :
 			.granted(warnings: ["": [.init(message)]])
 	}
 
@@ -81,8 +83,11 @@ public actor WrpVpRegistrationValidator {
 		guard let wrprcData = SerializedRegistrationCertificate.decode(wrprc) else {
 			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .invalidCertificate, message: "WRPRC cannot be decoded"))
 			let policyViolationWarnings = wrpVpWarnings.mapValues { $0.map { PolicyViolation($0.message) } }
+			let message = "WRPRC cannot be decoded"
 			return trustConfig.wrprcVpTrustPolicy == .enforce ?
-				.notGranted(error: .init("WRPRC cannot be decoded")) :
+				.notGranted(
+					error: .init(message, underlyingError: WalletError(description: message, code: .invalidWrprc))
+				) :
 				.granted(warnings: policyViolationWarnings)
 		}
 		return await validateCertificate(wrpac: wrpac, wrprcData: wrprcData, dcql: dcql)
@@ -128,7 +133,16 @@ public actor WrpVpRegistrationValidator {
 			let enforceableReasons: Set<PresentationFailureReason> = [.expired, .statusRevoked, .statusSuspended, .statusApplicationSpecific, .statusMissing, .statusTrustError, .trustError, .invalidType]
 			if trustConfig.wrprcVpTrustPolicy == .enforce,
 			   let enforceable = wrpVpWarnings[""]?.first(where: { enforceableReasons.contains($0.reason) }) {
-				return .notGranted(error: PolicyViolation(enforceable.message))
+				return .notGranted(
+					error: PolicyViolation(
+						enforceable.message,
+						underlyingError: WalletError(
+							description: enforceable.message,
+							code: .trustError,
+							context: ["reason": enforceable.reason.logCode]
+						)
+					)
+				)
 			}
 			Self.validateEntitlements(policy: policy, expectedEntitlement: Self.serviceProviderEntitlement, wrpVpWarnings: &wrpVpWarnings)
 			guard let dcqlQueryable else { throw WalletError(description: "DCQL queryable not computed", code: .internalError) }
@@ -139,8 +153,14 @@ public actor WrpVpRegistrationValidator {
 		} catch {
 			wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "WRP policy could not be created: \(error.localizedDescription)"))
 			Self.logger.error("Error validating registration certificate", metadata: ["error": "\(String(describing: error), sensitivity: .sensitive)"])
+			// Wrap arbitary/technical errors WalletError in case it is not already wrapped.
+			let underlying = error as? WalletError ?? WalletError(
+				description: error.localizedDescription,
+				code: .invalidWrprc,
+				innerError: error
+			)
 			return trustConfig.wrprcVpTrustPolicy == .enforce ?
-				.notGranted(error: .init(error.localizedDescription, underlyingError: error)) :
+				.notGranted(error: .init(error.localizedDescription, underlyingError: underlying)) :
 				.granted(warnings: ["": [.init(error.localizedDescription)]])
 	  }
 	}

@@ -206,6 +206,37 @@ struct StatusListTokenSignatureVerifierTests {
         try await checkRegistration(networkFailure: true, wrprcPolicy: .enforce)
     }
 
+    @Test("DCQL resolution failures keep their typed error under enforcement",
+          arguments: [TrustPolicy.enforce, .warning])
+    func registrationDcqlResolutionFailure(wrprcPolicy: TrustPolicy) async throws {
+        let signer = try fixture()
+        let trustConfig = configuration(.enforce, anchors: [signer.certificate], wrprcPolicy: wrprcPolicy)
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "sub": "registered-party", "credentials": [], "srv_description": [],
+            "status": ["status_list": ["idx": 0, "uri": "https://status.example/list"]]
+        ])
+        let wrprc = try signedToken(key: signer.key, certificate: signer.certificate, payload: payload, type: WRPRC_JWT_TYPE)
+        // Only a PID is held while the verifier asks for a loyalty card
+        let queryable = DefaultDcqlQueryable(credentials: ["credential": ("pid", .cbor)], claimPaths: ["credential": []])
+        let verifier = WrpVpRegistrationValidator(trustConfig: trustConfig, dcqlQueryable: queryable,
+                                                  statusCheck: { _, _ in .valid })
+        let loyaltyDocType = "urn:eudi:eaa:loyalty-card:1"
+        let dcql = try JSONDecoder().decode(DCQL.self, from: Data(
+            "{\"credentials\":[{\"id\":\"loyalty\",\"format\":\"mso_mdoc\",\"meta\":{\"doctype_value\":\"\(loyaltyDocType)\"}}]}".utf8))
+        let accessCertificate = try Certificate(derEncoded: Array(signer.certificate))
+        let serialized = String(decoding: wrprc, as: UTF8.self)
+        let result = await verifier.validateCertificate(wrpac: accessCertificate, wrprc: serialized, dcql: dcql)
+        switch result {
+        case .notGranted(let violation):
+            #expect(wrprcPolicy == .enforce)
+            let underlying = try #require(violation.underlyingError as? WalletError)
+            #expect(underlying.code == .credentialNotFound)
+            #expect(underlying.context["docType"] == loyaltyDocType)
+        case .granted:
+            #expect(wrprcPolicy == .warning)
+        }
+    }
+
     private func checkRegistration(networkFailure: Bool, wrprcPolicy: TrustPolicy, encoded: Bool = false) async throws {
         let registrationSigner = try fixture()
         let statusSigner = try fixture()
@@ -247,7 +278,12 @@ struct StatusListTokenSignatureVerifierTests {
         #expect(presentationWarnings.contains { $0.reason == PresentationFailureReason(registrationReason: expectedReason) })
         #expect(!presentationWarnings.contains { $0.reason == .trustError })
         switch presentation {
-        case .notGranted: #expect(shouldBlock)
+        case .notGranted(let violation):
+            #expect(shouldBlock)
+            // Enforceable status failures surface as trustError with the concrete reason in context
+            let underlying = violation.underlyingError as? WalletError
+            #expect(underlying?.code == .trustError)
+            #expect(underlying?.context["reason"] == PresentationFailureReason.statusTrustError.logCode)
         case .granted: #expect(!shouldBlock)
         }
     }

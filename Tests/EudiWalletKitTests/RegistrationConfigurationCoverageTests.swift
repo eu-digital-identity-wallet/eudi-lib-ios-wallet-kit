@@ -72,6 +72,25 @@ struct RegistrationConfigurationCoverageTests {
         #expect(enforcingViolations.contains { $0.reason == .wrpacDecodingFailed })
     }
 
+    @Test("VP enforce rejections without a WRPRC or with an undecodable one carry invalidWrprc")
+    func vpEnforceRejectionsCarryInvalidWrprc() async throws {
+        let certificateData = try #require(Data(name: "pidissuerca02_ut", ext: "der", from: Bundle.module))
+        let certificate = try Certificate(derEncoded: Array(certificateData))
+        let dcqlData = try #require(Data(name: "dcql-vehicle", ext: "json", from: Bundle.module))
+        let dcql = try JSONDecoder().decode(DCQL.self, from: dcqlData)
+        let validator = WrpVpRegistrationValidator(trustConfig: trustConfig(vp: .enforce))
+
+        let missing = await validator.missingCertificate()
+        let undecodable = await validator.validateCertificate(wrpac: certificate, wrprc: "☃", dcql: dcql)
+        for result in [missing, undecodable] {
+            guard case .notGranted(let violation) = result else {
+                Issue.record("Enforce mode should deny a missing or undecodable WRPRC")
+                continue
+            }
+            #expect((violation.underlyingError as? WalletError)?.code == .invalidWrprc)
+        }
+    }
+
     @Test("VP validation resets state and applies warning and enforce policy to malformed certificates")
     func vpValidationFailurePolicy() async throws {
         let certificateData = try #require(Data(name: "pidissuerca02_ut", ext: "der", from: Bundle.module))
@@ -91,10 +110,14 @@ struct RegistrationConfigurationCoverageTests {
 
         let enforcingValidator = WrpVpRegistrationValidator(trustConfig: trustConfig(vp: .enforce))
         let denied = await enforcingValidator.validateCertificate(wrpac: certificate, wrprc: "not-a-token", dcql: dcql)
-        guard case .notGranted = denied else {
+        guard case .notGranted(let violation) = denied else {
             Issue.record("Enforce mode should deny malformed WRPRCs")
             return
         }
+        // Untyped parse failures are wrapped into invalidWrprc, keeping the original error
+        let wrapped = try #require(violation.underlyingError as? WalletError)
+        #expect(wrapped.code == .invalidWrprc)
+        #expect(wrapped.innerError != nil)
 
         let nonAsciiAllowed = await warningValidator.validateCertificate(wrpac: certificate, wrprc: "☃", dcql: dcql)
         guard case .granted(let nonAsciiWarnings) = nonAsciiAllowed else {
