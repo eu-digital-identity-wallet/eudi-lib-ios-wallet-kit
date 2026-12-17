@@ -180,7 +180,7 @@ struct DocumentsNeedingRenewalTests {
         try await session.sendResponse(userAccepted: false, itemsToSend: [:])
     }
 
-    @Test("If the consent options can't be rebuilt, the new matches can't be sent, but the user can decline")
+    @Test("If the consent options can't be rebuilt, the new matches can't be sent, but the user can try again or decline")
     func clearsSelectionsWhenConsentOptionsFail() async throws {
         let (wallet, storage, session, _) = try await receiveWithUsedUpDocument()
         let service = try #require(session.presentationService as? OpenId4VpService)
@@ -189,6 +189,10 @@ struct DocumentsNeedingRenewalTests {
         await #expect { try await wallet.continuePresentation(session) } throws: { ($0 as? WalletError)?.code == .noDocumentsAvailable }
         await RenewalTestSecureArea.shared.failKeyBatchRead(after: nil)
         #expect(service.credentialSelections.isEmpty)
+        #expect(!session.documentIdsNeedingRenewal.isEmpty)
+
+        #expect(try await wallet.continuePresentation(session).count == 1)
+        #expect(session.documentIdsNeedingRenewal.isEmpty)
         try await session.sendResponse(userAccepted: false, itemsToSend: [:])
     }
 

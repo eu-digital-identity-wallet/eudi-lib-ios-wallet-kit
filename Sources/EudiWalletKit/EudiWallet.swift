@@ -895,13 +895,13 @@ public final class EudiWallet: ObservableObject, @unchecked Sendable {
 		let requests = try await service.matchRequestAgain(with: parameters, documentIdsNeedingRenewal: idsNeedingRenewal)
 		session.docIdToPresentInfo = docIdToPresentInfo
 		session.documentKeyIndexes = parameters.documentKeyIndexes
-		session.documentIdsNeedingRenewal = idsNeedingRenewal
 		do {
 			try await session.decodeRequest(requests)
 		} catch {
 			try? service.clearMatches()
 			throw error
 		}
+		session.documentIdsNeedingRenewal = idsNeedingRenewal
 		return requests
 	}
 	#endif
