@@ -14,14 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vci || openid4vp
 import Foundation
 @preconcurrency import LocalAuthentication
 import MdocDataModel18013
 @preconcurrency import JOSESwift
 import JSONWebAlgorithms
+#if openid4vci
 import OpenID4VCI
+#endif
 
-final class SecureAreaSigner: AsyncSignerProtocol, @unchecked Sendable {
+final class SecureAreaSigner: @unchecked Sendable {
 	let id: String
 	let index: Int
 	let secureArea: SecureArea
@@ -70,12 +73,16 @@ final class SecureAreaSigner: AsyncSignerProtocol, @unchecked Sendable {
 		let ecdsaSignature = try await secureArea.signature(id: id, index: index, algorithm: ecAlgorithm, dataToSign: signingInput, unlockData: unlockData, authenticationContext: context)
 		return ecdsaSignature
 	}
+}
 
+#if openid4vci
+extension SecureAreaSigner: AsyncSignerProtocol {
 	func signAsync(_ header: Data, _ payload: Data) async throws -> Data {
 		logger.info("Sign async JWT in secure area \(type(of: secureArea).name)")
 		let signingInput: Data? = [header as DataConvertible, payload as DataConvertible].map { $0.data().base64URLEncodedString() }.joined(separator: ".").data(using: .ascii)
       	guard let signingInput else { throw ValidationError.error(reason: "Invalid signing input for signing data") }
 		return try await sign(signingInput)
 	}
-
 }
+#endif
+#endif

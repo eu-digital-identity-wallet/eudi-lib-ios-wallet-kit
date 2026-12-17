@@ -1,3 +1,4 @@
+#if openid4vci
 import Foundation
 import Testing
 import WalletStorage
@@ -28,3 +29,4 @@ struct DeferredIssuanceIntervalTests {
 		#expect(Self.document(model: Self.model + #", "interval": 5}"#, status: .issued).deferredIssuanceInterval == nil)
 	}
 }
+#endif

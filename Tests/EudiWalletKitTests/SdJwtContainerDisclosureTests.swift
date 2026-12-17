@@ -1,3 +1,4 @@
+#if openid4vp
 import CryptoKit
 import Foundation
 import MdocDataModel18013
@@ -158,3 +159,4 @@ struct SdJwtContainerDisclosureTests {
         return Fixture(token: token, claims: claims)
     }
 }
+#endif

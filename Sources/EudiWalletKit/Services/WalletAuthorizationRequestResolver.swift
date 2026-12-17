@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+#if openid4vp
 import OpenID4VP
 
 /// Binds both dependency authenticators to the requested, explicitly configured client.
@@ -81,3 +82,4 @@ struct WalletAuthorizationRequestResolver: AuthorizationRequestResolving {
         }
     }
 }
+#endif

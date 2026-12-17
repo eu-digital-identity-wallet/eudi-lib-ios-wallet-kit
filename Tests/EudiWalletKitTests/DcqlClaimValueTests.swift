@@ -14,6 +14,7 @@
  limitations under the License.
  */
 
+#if openid4vp
 import Testing
 import Foundation
 import OpenID4VP
@@ -95,3 +96,4 @@ struct DcqlClaimValueTests {
     #expect(DcqlClaimValueConversion.fromJson(root, at: .claim("missing")).isEmpty)
   }
 }
+#endif

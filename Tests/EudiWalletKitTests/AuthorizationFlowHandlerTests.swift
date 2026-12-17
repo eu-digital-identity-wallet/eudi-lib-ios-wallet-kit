@@ -1,3 +1,4 @@
+#if openid4vci
 import Foundation
 import Testing
 @testable import EudiWalletKit
@@ -114,3 +115,4 @@ struct AuthorizationFlowHandlerTests {
         }
     }
 }
+#endif

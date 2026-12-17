@@ -16,7 +16,9 @@ limitations under the License.
 
 import Foundation
 import MdocSecurity18013
+#if openid4vci
 import OpenID4VCI
+#endif
 
 /// Configuration that describes where trust anchors come from and how trust failures are handled.
 public struct TrustConfiguration: Sendable {
@@ -92,16 +94,6 @@ public struct TrustConfiguration: Sendable {
 		accessTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrpac.verificationContext)
 		registrationTrustManager = EtsiTrustManager(source: trustSource.withContextTypeMappings(nil), defaultVerificationContext: EtsiContextType.wrprc.verificationContext)
 	}
-
-	/// The OpenID4VCI issuer-metadata signature policy derived from this configuration.
-	///
-	/// When `requireSignedMetadata` is set the issuer metadata must be signed and its signing
-	/// certificate chain is validated against the issuer trust anchors; otherwise signing is ignored.
-	public var issuerMetadataPolicy: IssuerMetadataPolicy {
-		guard requireSignedMetadata else { return .ignoreSigned }
-		let chainTrust = IssuerMetadataChainTrust(trustManager: accessTrustManager)
-		return .requireSigned(issuerTrust: .byCertificateChain(certificateChainTrust: chainTrust))
-	}
 #else
 	/// Trust manager for issuer (document-signer) certificates backed by platform `SecTrust`.
 	private let issuerTrustManager: SecTrustSource
@@ -140,7 +132,9 @@ public struct TrustConfiguration: Sendable {
 		issuerTrustManager = SecTrustSource(rootIaca: rootIaca, usage: .mdocAuth)
 		accessTrustManager = SecTrustSource(rootIaca: rootIaca, usage: .mdocReaderAuth)
 	}
+#endif
 
+	#if openid4vci
 	/// The OpenID4VCI issuer-metadata signature policy derived from this configuration.
 	///
 	/// When `requireSignedMetadata` is set the issuer metadata must be signed and its signing
@@ -150,7 +144,7 @@ public struct TrustConfiguration: Sendable {
 		let chainTrust = IssuerMetadataChainTrust(trustManager: accessTrustManager)
 		return .requireSigned(issuerTrust: .byCertificateChain(certificateChainTrust: chainTrust))
 	}
-#endif
+	#endif
 
 	/// The trust policy effective for the given doc type, falling back to `defaultPolicy`.
 	public func policy(for docType: String) -> TrustPolicy {

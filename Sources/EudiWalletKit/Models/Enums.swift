@@ -15,6 +15,7 @@ limitations under the License.
 */
 
 import Foundation
+#if openid4vci
 import OpenID4VCI
 
 enum AsWebOutcome: @unchecked Sendable {
@@ -26,6 +27,7 @@ enum AuthorizeRequestOutcome: @unchecked Sendable {
 	case authorized(AuthorizedRequest)
 	case presentation_request(URL, AuthorizationRequested)
 }
+#endif
 
 public enum DocTypeIdentifier: Sendable, Hashable, Codable {
 	case msoMdoc(docType: String)

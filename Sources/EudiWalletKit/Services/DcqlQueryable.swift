@@ -14,6 +14,7 @@
  limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import MdocDataModel18013
 import OpenID4VP
@@ -78,3 +79,4 @@ public final class DefaultDcqlQueryable: DcqlQueryable, Sendable {
 		return false
 	}
 }
+#endif

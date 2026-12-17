@@ -1,3 +1,4 @@
+#if openid4vp
 import Foundation
 import MdocDataModel18013
 import MdocDataTransfer18013
@@ -109,3 +110,4 @@ struct OpenId4VpResponseCoverageTests {
         )
     }
 }
+#endif

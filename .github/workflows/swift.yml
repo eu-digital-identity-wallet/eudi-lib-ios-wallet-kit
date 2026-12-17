@@ -28,4 +28,3 @@ jobs:
           bundler-cache: true
       - name: Run Fastlane tests
         run: bundle exec fastlane tests
-

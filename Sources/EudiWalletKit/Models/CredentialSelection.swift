@@ -14,6 +14,7 @@
  *  limitations under the License.
  */
 
+#if openid4vp
 import Foundation
 import MdocDataModel18013
 import OpenID4VP
@@ -50,3 +51,4 @@ public struct CredentialSelection: Sendable, Hashable {
 		hasher.combine(credentialId)
 	}
 }
+#endif

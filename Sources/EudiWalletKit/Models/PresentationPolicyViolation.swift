@@ -15,7 +15,11 @@
  */
 
 import Foundation
+#if openid4vp
 import struct OpenID4VP.ClaimPath
+#else
+import struct MdocDataModel18013.ClaimPath
+#endif
 
 /// Typed reason for a WRP registration certificate validation failure or warning during presentation.
 public enum PresentationFailureReason: Sendable, Hashable {
