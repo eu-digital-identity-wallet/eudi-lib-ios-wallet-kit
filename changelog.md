@@ -1,8 +1,23 @@
-## Unreleased
+## v1.4.2
+
+- When the wallet cannot satisfy an OpenID4VP query, preserve the query error (such as `.credentialNotFound`) even when the verifier presents a registration certificate. The verifier receives `access_denied` instead of `invalid_request`. The registration validator records an `.other` warning when it cannot check the request scope ([#652](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/652)).
+
+## v1.4.1
 
 - Offer SD-JWT credentials without an `exp` claim for presentation while they have uses remaining ([#648](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/648)).
+
+## v1.4.0
+
+- Add SwiftPM traits for OpenID4VCI issuance (`openid4vci`) and OpenID4VP remote presentation (`openid4vp`). Both are enabled by default. Storage, document status checks and BLE presentation remain available with both disabled.
+
+## v1.3.4
+
+- Prepare documents concurrently for OpenID4VP so a secure area can request user approval once for all signatures. Preserve the order of the results.
 - `deleteDocument(id:status:)` removes a pending document, which is kept in memory only, without calling the storage service. Deleting pending documents no longer logs a `credentialDeletion` transaction.
-- With a registration certificate and `wrprcVpTrustPolicy` `.enforce`, an OpenID4VP request that the wallet cannot satisfy is no longer refused as a registration failure. It fails with the `WalletError` code of the query, such as `.credentialNotFound`, and the verifier receives `access_denied` instead of `invalid_request`. `WrpVpRegistrationValidator.validateCertificate` grants such a request and records that the scope was not checked as an `.other` warning.
+
+## v1.3.3
+
+- Refresh issued document models when the stored document IDs change. Check expiry for single credentials as well as batches and limit consent to documents with transfer data. This version also excluded credentials without a known expiry date. See v1.4.1 for the SD-JWT fix.
 
 ## v1.3.2
 
@@ -16,9 +31,17 @@
 - Fetch status lists for document status and WRPRC checks with the settings of the wallet's `URLSession` networking client, such as its request timeout. The URL cache and credential storage stay off. Add the `statusNetworking` parameter to `EudiWallet`, `DocumentStatusService`, `WrpVciRegistrationValidator` and `WrpVpRegistrationValidator` to set the networking explicitly, for example `NetworkingService(configuration:)`.
 - Update StatiumSwift to v1.0.1
 
+## v1.2.1
+
+- Decode wallet relying party registration certificates when the optional `srv_description` field is absent.
+
 ## v1.2.0
 
 - Update EudiEtsi1196x2 to v0.5.1-alpha.1
+
+## v1.1.1
+
+- Keep the stored document and reject reissuance if the issuer changes the credential format, mdoc document type or SD-JWT `vct`.
 
 ## v1.1.0
 
@@ -342,6 +365,11 @@
 - Make `EudiWallet.extractCredentialIssuerURL(from:)` public.
 
 
+## v0.53.5
+
+- Reuse one transaction log entry for background reissuance retries of the same document. Clear requested claims when a presentation ends with `.notCompleted`.
+- Update ISO 18013 Data Transfer to 0.26.2.
+
 ## v0.53.4
 
 - Update `eudi-lib-ios-openid4vp-swift` to version 0.43.0.
@@ -507,6 +535,16 @@ for violation in warnings {
 - **`wrpIssuerWarnings` / `wrpVciWarnings` type changed**: From `[String: [PolicyViolation]]?` to `[String: [RegistrationPolicyViolation]]?` in `IssuerResponse`, `OfferedIssuanceModel`, and `OpenId4VciService`.
 - **`wrpVerifierWarnings` type changed**: From `[String: [PolicyViolation]]?` to `[String: [PresentationPolicyViolation]]?` in `PresentationSession`, `PresentationService`, `DisclosedDocumentSet`, and presentation service implementations.
 - **`TrustConfiguration.wrprcTrustPolicy` split**: Replaced by `wrprcVpTrustPolicy` (presentation) and `wrprcVciTrustPolicy` (issuance), both defaulting to `.enforce`.
+
+## v0.40.1
+
+- Update OpenID4VCI to 0.53.1.
+
+## v0.40.0
+
+- Send a cancellation to the verifier when the user declines a presentation and return the verifier’s redirect URL.
+- Support multiple intermediaries in `WrpRegistrationPolicy`.
+- Use the configured networking client to download credential display images.
 
 ## v0.39.2
 
@@ -1217,7 +1255,7 @@ public func resolveOfferUrlDocTypes(offerUri: String, authFlowRedirectionURI: UR
 ## v0.19.1
 - SD-JWT data model: Include index in path for array child elements
 
-## v.0.19.0
+## v0.19.0
 - **Client Attestation Support**: Added support for Wallet Instance Attestation and Wallet Unit Attestation
   - **New struct**: `KeyAttestationConfig` for configuring client attestation
     - Property `walletAttestationsProvider: WalletAttestationsProvider` - Provider for wallet and key attestations
@@ -1403,6 +1441,10 @@ let openID4VciConfig = OpenId4VCIConfiguration(
 
 
 ## v0.14.9
+
+- Add the public `OpenId4VpConfiguration(clientIdSchemes:)` initializer.
+
+## v0.14.8
 - feat: introduce OpenID4VP configuration and refactor related classes
   - Added new `OpenId4VpConfiguration` model with support for different client identifier schemes
   - Introduced `ClientIdScheme` enum supporting preregistered clients, X.509 certificate validation (SAN DNS and hash), and redirect URI validation
@@ -1433,6 +1475,14 @@ let openID4VciConfig = OpenId4VCIConfiguration(
 
 ## v0.14.0
 - Updated OpenID4VP library to version [v0.16.0](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-siop-openid4vp-swift/releases/tag/v0.16.0) and adjusted wallet kit accordingly.
+
+## v0.13.7
+
+- Update ISO 18013 Data Transfer to 0.7.7.
+
+## v0.13.6
+
+- Update ISO 18013 Data Transfer to 0.7.6.
 
 ## v0.13.5
 - Update eudi-lib-ios-openid4vci-swift to [0.15.4](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift/releases/tag/v0.15.4)
@@ -1682,6 +1732,22 @@ The `SecureArea` protocol was refactored to support batch-oriented key managemen
 - Single-key methods `createKey`, `deleteKey`, and `getKeyInfo` were removed.
 
 
+## v0.11.7
+
+- Match nested claim metadata by the full path prefix.
+
+## v0.11.6
+
+- Add `vct` to the `OfferedDocModel` initializer and use it to identify offered credentials.
+
+## v0.11.5
+
+- Expose public initializers for `OfferedDocModel` and `OfferedIssuanceModel`. Support deleting pending documents.
+
+## v0.11.4
+
+- Update OpenID4VP to 0.12.0 and adapt the parsing of mdoc and SD-JWT claim paths.
+
 ## v0.11.3
 - Display "Unidentified Relying Party" when reader authentication is disabled.
 - Fix transactions log for verifications with DCQL queries
@@ -1773,6 +1839,10 @@ wallet = try! EudiWallet(serviceName: Self.serviceName, trustedReaderCertificate
  - sdJwt nested elements presentation
  - `DocElementsViewModel` replaced with `enum DocElements`
 
+## v0.9.7
+
+- Update OpenID4VCI to 0.12.1.
+
 ## v0.9.6
 - OfferedIssuanceModel: Change the issuerName property to represent a friendly name instead of a URL and add a new issuerLogoUrl property
 
@@ -1819,6 +1889,18 @@ public let displayNames: [String?]
 - `NameValue` struct renamed to `DocClaim`
 - `NameImage` struct removed
 
+## v0.8.5
+
+- Add `CredentialConfiguration` and reuse a single web authorization across documents in an issuance flow.
+
+## v0.8.4
+
+- Remove cached offer metadata after issuance.
+
+## v0.8.3
+
+- Wait one second for the app to return to the foreground when it is inactive.
+
 ## v0.8.2
 - Update for OpenID4VCI Draft14 (eudi-lib-ios-openid4vci-swift updated to tag 0.9.0)
 - Use @MainActor for issuing methods due to authentication UI
@@ -1849,6 +1931,14 @@ public let displayNames: [String?]
 ```
 - ElementViewModel: `public var isMandatory: Bool` is removed
 - ElementViewModel: `public var isOptional: Bool` is added (opposite of `isMandatory`)
+
+## v0.7.6
+
+- Update OpenID4VP to 0.6.0 and adapt its configuration types. Publish wallet and storage errors on the main actor.
+
+## v0.7.5
+
+- Document logging configuration in the README.
 
 ## v0.7.4
 - Update Package.resolved and Package.swift with new versions for openid4vci, openid4vp
@@ -1881,6 +1971,10 @@ public let displayNames: [String?]
 ### Documentation
 - Updated README.md with new methods and explanations
 - Added documentation using Swift-DocC (deployed [here](https://eu-digital-identity-wallet.github.io/eudi-lib-ios-wallet-kit/documentation/eudiwalletkit/))
+
+## v0.6.6
+
+- Pass the stored document’s `statusDescription` to the mdoc model initializer.
 
 ## v0.6.5
 ### Fixes for dynamic issuance:
@@ -1921,233 +2015,302 @@ After calling issueDocumentsByOfferUrl the wallet application need to check if t
 	public static func getLogFileURL(_ fileName: String) throws -> URL?
 
 	// Reset a log file stored in the caches directory
-e.g. 	wallet.serviceName = "wallet_dev"
+	public func resetLogFile(_ fileName: String) throws
 
-## v0.5.8
-- Update eudi-lib-ios-openid4vci-swift to version [0.4.2](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift/releases/tag/v0.4.2)
-	public func resetLogFile(_ fileName: String) throws openID4VciConfig: OpenId4VCIConfig?` to pass OpenID4VCI issuer parameters
-- Removed `EudiWallet` properties `var openID4VciClientId` and `var openID4VciRedirectUri`
 	// Get the contents of a log file stored in the caches directory
 	public func getLogFileContents(_ fileName: String) throws -> String
   `
 
-## v0.6.1- `loadDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`)
-- Set WalletStorage.Document displayName property when saving a document- `deleteDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`)
-iable `@Published public private(set) var deferredDocuments: [WalletStorage.Document] = []` (documents that are not yet issued)
+## v0.6.1
+- Set WalletStorage.Document displayName property when saving a document
+
 ## v0.6.0
-- Update eudi-lib-ios-openid4vci-swift to version 0.4.3h the issued document.
-pdated.
-## v0.5.9) async throws -> WalletStorage.Document`
+- Update eudi-lib-ios-openid4vci-swift to version 0.4.3
+
+## v0.5.9
 - `EudiWallet` new property `public var serviceName: String`
 
-Use a different `serviceName` than the default one if you want to store documents in a different location.4vci-swift/releases/tag/v0.4.1)
+Use a different `serviceName` than the default one if you want to store documents in a different location.
 e.g. 	wallet.serviceName = "wallet_dev"
-dded property `public var accessGroup: String?` (used for sharing keychain items between apps with the same access group)
+
 ## v0.5.8
 - Update eudi-lib-ios-openid4vci-swift to version [0.4.2](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift/releases/tag/v0.4.2)
-- New `EudiWallet` property `public var openID4VciConfig: OpenId4VCIConfig?` to pass OpenID4VCI issuer parameters0.3.2
+- New `EudiWallet` property `public var openID4VciConfig: OpenId4VCIConfig?` to pass OpenID4VCI issuer parameters
 - Removed `EudiWallet` properties `var openID4VciClientId` and `var openID4VciRedirectUri`
-## v0.5.5
-eudi-lib-ios-openid4vci-swift to version 0.3.1
+- New `EudiWallet` property `public var modelFactory: (any MdocModelFactory.Type)?` if the UI app wants to pass a model factory type to create custom strongly-typed models. See [`MdocModelFactory`](https://eu-digital-identity-wallet.github.io/eudi-lib-ios-iso18013-data-model/documentation/mdocdatamodel18013/mdocmodelfactory) protocol for more details.
+
 ## v0.5.7
-### StorageManager changes## v0.5.4
-- `loadDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`)m URLSession variable
-- `deleteDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`) `EudiWallet` class. This variable can be used to set a custom URLSession for network requests. Allows for custom configuration of the URLSession, such as setting a custom timeout interval or Self-Signed certificates.
+### StorageManager changes
+- `loadDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`)
+- `deleteDocuments` takes an optional `status` parameter of type `WalletStorage.DocumentStatus` (default is `issued`)
 - new variable `@Published public private(set) var deferredDocuments: [WalletStorage.Document] = []` (documents that are not yet issued)
 ### Deferred issuance
 -	Request a deferred issuance based on a stored deferred document. On success, the deferred document is updated with the issued document.
-   The caller does not need to reload documents, storage manager `deferredDocuments` and `docModels` properties are updated.
-- New function to request deferred issuance: `@discardableResult public func requestDeferredIssuance(deferredDoc: WalletStorage.Document) async throws -> WalletStorage.Document`## v0.5.2
-### Other changesrt Pre-Authorized Code Flow
+   The caller does not need to reload documents, storage manager `deferredDocuments` and `mdocModels` properties are updated.
+- New function to request deferred issuance: `@discardableResult public func requestDeferredIssuance(deferredDoc: WalletStorage.Document) async throws -> WalletStorage.Document`
+### Other changes
 - Removed `otherModels`, `docTypes`, `documentIds` properties
-- Updated eudi-lib-ios-openid4vci-swift to version [0.4.1](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift/releases/tag/v0.4.1)The flow is supported by existing methods:
+- Updated eudi-lib-ios-openid4vci-swift to version [0.4.1](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift/releases/tag/v0.4.1)
 - Rename `OfferedIssueModel` to `OfferedIssuanceModel`
-- `EudiWallet`: added property `public var accessGroup: String?` (used for sharing keychain items between apps with the same access group)he following method is called: `public func resolveOfferUrlDocTypes(uriOffer: String) async throws -> OfferedIssueModel`
-### (Breaking change, the return value type is `OfferedIssueModel` instead of `[OfferedDocModel]`)
+- `EudiWallet`: added property `public var accessGroup: String?` (used for sharing keychain items between apps with the same access group)
+
 ## v0.5.6
-- Update eudi-lib-ios-siop-openid4vp to version 0.3.22 - If `OfferedIssueModel.isTxCodeRequired` is true, the call to `` must include the transaction code (parameter `txCodeValue`).
+- Update eudi-lib-ios-siop-openid4vp-swift to version 0.3.2
 
 ## v0.5.5
 - Update eudi-lib-ios-openid4vci-swift to version 0.3.1
 
-## v0.5.4### Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.5
+## v0.5.4
 ### Custom URLSession variable
-- Added `public var urlSession: URLSession` variable to `EudiWallet` class. This variable can be used to set a custom URLSession for network requests. Allows for custom configuration of the URLSession, such as setting a custom timeout interval or Self-Signed certificates.- Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.5
-OS16 offer url parsing issue
+- Added `public var urlSession: URLSession` variable to `EudiWallet` class. This variable can be used to set a custom URLSession for network requests. Allows for custom configuration of the URLSession, such as setting a custom timeout interval or Self-Signed certificates.
+
 ## v0.5.3
-- Library updates## v0.5.0
+- Library updates
 
 ## v0.5.2
-### Support Pre-Authorized Code Flow## v0.4.9
-d4VP fixes and updates
+### Support Pre-Authorized Code Flow
+
 The flow is supported by existing methods:
-- Update eudi-lib-ios-siop-openid4vp to version 0.1.1
-1 - An issue offer url is scanned. The following method is called: `public func resolveOfferUrlDocTypes(uriOffer: String) async throws -> OfferedIssueModel`nid4vp certificate chain verification (PresentationSession's `readerCertIssuer` property)
-### (Breaking change, the return value type is `OfferedIssueModel` instead of `[OfferedDocModel]`)y to PresentationSession
 
-2 - If `OfferedIssueModel.isTxCodeRequired` is true, the call to `` must include the transaction code (parameter `txCodeValue`).
+1 - An issue offer url is scanned. The following method is called: `public func resolveOfferUrlDocTypes(uriOffer: String, format: DataFormat = .cbor, useSecureEnclave: Bool = true) async throws -> OfferedIssueModel`
+### (Breaking change, the return value type is `OfferedIssueModel` instead of `[OfferedDocModel]`)
 
-- Note: for the clientId value the `EudiWallet/openID4VciClientId` is used.fierLegalName: String?` (used for Openid4VP preregistered clients)
+2 - If `OfferedIssueModel.isTxCodeRequired` is true, the call to `issueDocumentsByOfferUrl` must include the transaction code (parameter `txCodeValue`).
+
+- Note: for the clientId value the `EudiWallet/openID4VciClientId` is used.
 
 ## v0.5.1
-### Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.50
+### Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.5
 
-- Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.5## v0.4.6
-- Fixes iOS16 offer url parsing issuee openid4vci to version 0.1.2
+- Update eudi-lib-ios-openid4vci-swift dependency to version 0.1.5
+- Fixes iOS16 offer url parsing issue
 
-## v0.5.0##v0.4.5
-- `EuPidModel` updated with new PID docTypee eudi-lib-ios-openid4vci-swift to version 0.0.9
+## v0.5.0
+- `EuPidModel` updated with new PID docType
 
-## v0.4.9## v0.4.4
-### Openid4VP fixes and updatesking change - docModels contains not-nil items (SwiftUI breaks with nil items)
+## v0.4.9
+### Openid4VP fixes and updates
 
-- Update eudi-lib-ios-siop-openid4vp to version 0.1.1
-- Fix openid4vp certificate chain verification (PresentationSession's `readerCertIssuer` property)
+- Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.1
+- Fix openid4vp certificate chain verification (PresentationSession's  `readerCertIssuerValid` and `readerCertIssuer` properties)
 - Add `readerLegalName` property to PresentationSession
 
-## v0.4.8- PresentationSession / func sendResponse: itemsToSend dictionary is keyed by docId (and not docType)
-- Update eudi-lib-ios-siop-openid4vp to version 0.1.0
+## v0.4.8
+- Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.0
 - Added wallet configuration parameter `public var verifierLegalName: String?` (used for Openid4VP preregistered clients)
- data
+
 ## v0.4.7
-###Update eudi-lib-ios-siop-openid4vp to version 0.1.0
+### Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.0
 
 ## v0.4.6
 ### Update openid4vci to version 0.1.2
 
-##v0.4.5
+## v0.4.5
 ### Update eudi-lib-ios-openid4vci-swift to version 0.0.9
 
-## v0.4.4## v0.3.9
-### Breaking change - docModels contains not-nil items (SwiftUI breaks with nil items)I: Allow partial issuing when some documents fail to issue
-@Published public var docModels: [any MdocDecodable] = []
-## v0.3.8
-## v0.4.3I: Fixed issuing with https://dev.issuer.eudiw.dev
+## v0.4.4
+### Breaking change - mdocModels contains not-nil items (SwiftUI breaks with nil items)
+@Published public var mdocModels: [any MdocDecodable] = []
+
+## v0.4.3
 Openid4vp, BLE: Support sending multiple documents with same doc-type
-- DocElementsViewModel: added `public var docId: String`## v0.3.7
-- PresentationSession / func sendResponse: itemsToSend dictionary is keyed by docId (and not docType) functions:
-ffer metadata are cached
+- DocElementsViewModel: added `public var docId: String`
+- PresentationSession / func sendResponse: itemsToSend dictionary is keyed by docId (and not docType)
+
 ## v0.4.2
-Refactoring for issuing documents with IssuerSigned cbor datafunc resolveOfferUrlDocTypes(uriOffer: String) async throws -> [OfferedDocModel] `
+Refactoring for issuing documents with IssuerSigned cbor data
 ### Breaking change: Document data is saved as encoded IssuerSigned cbor
 
 ## v0.4.1
-OpenID4VCI: fix for filtering resolved identifierseKeyOptions: [String: KeyOptions]? = nil, promptMessage: String? = nil, claimSet: ClaimSet? = nil) async throws -> [WalletStorage.Document] `
+OpenID4VCI: fix for filtering resolved identifiers
 Support mdoc Authentication for OpenId4Vp #46
 
-## v0.4.0 `// PresentationSession
+## v0.4.0
 OpenID4VCI fix
-    use the following code to convert to QR code image:
+
 ## v0.3.9
-OpenID4VCI: Allow partial issuing when some documents fail to issuengagement.getQrCodeImage(qrCode: d)`
+OpenID4VCI: Allow partial issuing when some documents fail to issue
 
 ## v0.3.8
-OpenID4VCI: Fixed issuing with https://dev.issuer.eudiw.devUpdated `eudi-lib-ios-siop-openid4vp-swift` to v0.0.74
+OpenID4VCI: Fixed issuing with https://dev.issuer.eudiw.dev
 
 ## v0.3.7
 ### Added functions:
 /// Resolve OpenID4VCI offer URL document types. Resolved offer metadata are cached
 
-` public func resolveOfferUrlDocTypes(uriOffer: String) async throws -> [OfferedDocModel] `
+` public func resolveOfferUrlDocTypes(uriOffer: String, format: DataFormat = .cbor, useSecureEnclave: Bool = true) async throws -> [OfferedDocModel] `
 
-/// Issue documents by offer URI. createdAt),
+/// Issue documents by offer URI.
 
-`public func issueDocumentsByOfferUrl(offerUri: String, docTypes: [OfferedDocModel], docTypeKeyOptions: [String: KeyOptions]? = nil, promptMessage: String? = nil, claimSet: ClaimSet? = nil) async throws -> [WalletStorage.Document] `## v0.3.3
-VP draft 13 support
+`public func issueDocumentsByOfferUrl(offerUri: String, docTypes: [OfferedDocModel], format: DataFormat, promptMessage: String? = nil, useSecureEnclave: Bool = true, claimSet: ClaimSet? = nil) async throws -> [WalletStorage.Document] `
+
 ### Breaking change:
- `// PresentationSession## v0.3.2
- @Published public var deviceEngagement: String?`l updates for security checks
+ `// PresentationSession
+ @Published public var deviceEngagement: String?`
     use the following code to convert to QR code image:
-## v0.3.1
- `let qrImage =  DeviceEngagement.getQrCodeImage(qrCode: d)` presentation definition parsing
 
-## v0.3.6## v0.3.0
-Updated `eudi-lib-ios-siop-openid4vp-swift` to v0.0.74 eudi-lib-ios-siop-openid4vp-swift to 0.0.72
+ `let qrImage =  DeviceEngagement.getQrCodeImage(qrCode: d)`
+
+## v0.3.6
+Updated `eudi-lib-ios-siop-openid4vp-swift` to v0.0.74
 Updated `eudi-lib-ios-openid4vci-swift` to v0.0.7
-## v0.2.9
-## v0.3.5DOC authentication MAC validation error for mDL document type
+
+## v0.3.5
 Updated `eudi-lib-ios-siop-openid4vp-swift` to v0.0.73
-Updated `eudi-lib-ios-openid4vci-swift` to v0.0.6## v0.1.7
-elete documents func
+Updated `eudi-lib-ios-openid4vci-swift` to v0.0.6
+
 ## v0.3.4
-- Refactor MdocDecodable (DocType, DocumentIdentifier, createdAt),### MdocDataModel18013
-DisplayStrings is recursive (cbor elements can be dictionaries)
-## v0.3.3ren: [NameValue]` property (tree-like structure)
-- OpenID4VP draft 13 supportage]' property
+- Refactor MdocDecodable (DocType, DocumentIdentifier, createdAt),
+
+## v0.3.3
+- OpenID4VCI draft 13 support
 
 ## v0.3.2
 - Internal updates for security checks
 
 ## v0.3.1
-- Updated presentation definition parsingtationSession`: change `readerCertIssuer`` (has verifier certificate common name)
-() -> [String: Any]`
+- Updated presentation definition parsing
+
 ## v0.3.0
 - Updated eudi-lib-ios-siop-openid4vp-swift to 0.0.72
-et ([#86](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/86)) via [@phisakel](https://github.com/phisakel)
-## v0.2.9ital-identity-wallet/eudi-lib-ios-wallet-kit/pull/74)) via [@phisakel](https://github.com/phisakel)
-- Fixed mDOC authentication MAC validation error for mDL document type- Update documentation links in README.md ([#82](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/82)) via [@phisakel](https://github.com/phisakel)
-ocumentation in README.md ([#81](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/81)) via [@phisakel](https://github.com/phisakel)
+
+## v0.2.9
+- Fixed mDOC authentication MAC validation error for mDL document type
+
+## v0.2.8
+
+- Use the certificate subject’s distinguished name to identify the OpenID4VP verifier.
+
+## v0.2.7
+
+- Add reader authentication for OpenID4VP and correct the displayed verifier name.
+
+## v0.2.6
+
+- Add an `onSuccess` callback to `sendResponse`.
+
+## v0.2.5
+
+- Support X.509 certificate chain verification for OpenID4VP and add the BlueECC dependency.
+
+## v0.2.4
+
+- Make `openID4VciRedirectUri` public.
+
+## v0.2.3
+
+- Support issuance with a Secure Enclave key and require user authentication during issuance.
+
+## v0.2.2
+
+- Create credential offers using the credential identifier.
+
+## v0.2.1
+
+- Add OpenID4VCI issuance by document type and format.
+
+## v0.2.0
+
+- Support custom presentation services. Correct the casing of known document types and refresh published state after deleting documents.
+
+## v0.1.9
+
+- Update ISO 18013 Data Model to 0.1.7, Security to 0.1.5 and SwiftCBOR to 0.5.0.
+
+## v0.1.8
+
+- Update ISO 18013 Data Model to 0.1.6.
+
 ## v0.1.7
 - Added delete documents func
-- Storage manager functions are now `async throws`.com/phisakel)
-### MdocDataModel18013com/phisakel)
+- Storage manager functions are now `async throws`
+### MdocDataModel18013
 - extractDisplayStrings is recursive (cbor elements can be dictionaries)
-- NameValue: added `var children: [NameValue]` property (tree-like structure)akel](https://github.com/phisakel)
+- NameValue: added `var children: [NameValue]` property (tree-like structure)
 - MdocDecodable: added 'var displayImages: [NameImage]' property
 
-## v0.1.6allet-kit/pull/68)) via [@phisakel](https://github.com/phisakel)
-- Add isMandatory property to DocElementsViewModel structure via [@phisakel](https://github.com/phisakel)
-- `PresentationSession` methods do not run on main actor) via [@phisakel](https://github.com/phisakel)
-- `PresentationSession`: change `readerCertIssuer`` (has verifier certificate common name)
+## v0.1.6
+- Add isMandatory property to DocElementsViewModel structure
+- `PresentationSession` methods do not run on main actor
+- `PresentationSession`: add `readerCertIssuerValid` (is verifier certificate trusted)
+- `PresentationSession`: change `readerCertIssuer` (has verifier certificate common name)
 - `MdocDecodable`: add extension method: `public func toJson() -> [String: Any]`
+
+## v0.1.5
+
+- Add `readerCertIssuerValid` and correct the reader certificate issuer shown during presentation.
+
+## v0.1.4
+
+- Update ISO 18013 Data Transfer and Wallet Storage to 0.1.5 and OpenID4VP to 0.0.65.
+
+## v0.1.3
+
+- Update package dependencies and apply the Apache 2.0 license headers.
+
+## v0.1.2
+
+- Use the renamed initialization keys for document data and the device private key.
+
+## v0.1.1
+
+- Load CBOR document data and the device private key with `getCborData`.
+
+## v0.1.0
+
+- Initial release of the iOS wallet library with document storage and presentation support.
 
 ## Pull requests
 - Update eudi-lib-ios-openid4vci-swift to version 0.4.2 and add new properties to EudiWallet ([#86](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/86)) via [@phisakel](https://github.com/phisakel)
-- Refactor to support Deferred document issuing ([#74](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/74)) via [@phisakel](https://github.com/phisakel)56)) via [@phisakel](https://github.com/phisakel)
-- Update documentation links in README.md ([#82](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/82)) via [@phisakel](https://github.com/phisakel)b.com/phisakel)
+- Refactor to support Deferred document issuing ([#74](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/74)) via [@phisakel](https://github.com/phisakel)
+- Update documentation links in README.md ([#82](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/82)) via [@phisakel](https://github.com/phisakel)
 - Docs: update documentation in README.md ([#81](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/81)) via [@phisakel](https://github.com/phisakel)
-- VP version 0.3.2, docs with Swift-DocC Plugin ([#80](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/80)) via [@phisakel](https://github.com/phisakel)github.com/phisakel)
+- VP version 0.3.2, docs with Swift-DocC Plugin ([#80](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/80)) via [@phisakel](https://github.com/phisakel)
 - Update PGP Key link ([#79](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/79)) via [@mgiakkou](https://github.com/mgiakkou)
-- Update eudi-lib-ios-openid4vci-swift to version 0.3.1 ([#78](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/78)) via [@phisakel](https://github.com/phisakel)om/phisakel)
-- Allow Self-Signed SSL for OpenId4VCI and OpenId4VP ([#76](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/76)) via [@phisakel](https://github.com/phisakel)/github.com/phisakel)
-- [fix] pre-auth fixes in libs ([#75](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/75)) via [@dtsiflit](https://github.com/dtsiflit)l/44)) via [@phisakel](https://github.com/phisakel)
-- Support Pre-Authorized Code Flow - Wallet-kit (iOS) ([#72](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/72)) via [@phisakel](https://github.com/phisakel)ttps://github.com/phisakel)
-- Fix swift.yml ([#71](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/71)) via [@phisakel](https://github.com/phisakel)bashov)
-- Credential offer URL parsing issue for iOS16 ([#69](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/69)) via [@phisakel](https://github.com/phisakel)servosNCIN)
+- Update eudi-lib-ios-openid4vci-swift to version 0.3.1 ([#78](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/78)) via [@phisakel](https://github.com/phisakel)
+- Allow Self-Signed SSL for OpenId4VCI and OpenId4VP ([#76](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/76)) via [@phisakel](https://github.com/phisakel)
+- [fix] pre-auth fixes in libs ([#75](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/75)) via [@dtsiflit](https://github.com/dtsiflit)
+- Support Pre-Authorized Code Flow - Wallet-kit (iOS) ([#72](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/72)) via [@phisakel](https://github.com/phisakel)
+- Fix swift.yml ([#71](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/71)) via [@phisakel](https://github.com/phisakel)
+- Credential offer URL parsing issue for iOS16 ([#69](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/69)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-iso18013-data-model and eudi-lib-ios-iso18013-data-transfer dependencies ([#68](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/68)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.1, fix verifier display name, valid status ([#67](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/67)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.0 ([#64](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/64)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-siop-openid4vp-swift to version 0.1.0 ([#64](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/64)) via [@phisakel](https://github.com/phisakel)
-- Update openid4vci library to version 0.1.2 ([#62](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/62)) via [@phisakel](https://github.com/phisakel)i-lib-ios-wallet-kit/pull/34)) via [@phisakel](https://github.com/phisakel)
+- Update openid4vci library to version 0.1.2 ([#62](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/62)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-openid4vci-swift to version 0.0.9 ([#61](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/61)) via [@phisakel](https://github.com/phisakel)
-- Issuing - Support for credential offer ([#45](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/45)) via [@phisakel](https://github.com/phisakel)kel)
-- OpenID4VCI draft13 support ([#31](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/31)) via [@phisakel](https://github.com/phisakel))
+- Issuing - Support for credential offer ([#45](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/45)) via [@phisakel](https://github.com/phisakel)
+- OpenID4VCI draft13 support ([#31](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/31)) via [@phisakel](https://github.com/phisakel)
 - Simplify Storage Manager API ([#59](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/59)) via [@phisakel](https://github.com/phisakel)
-- Openid4vp and BLE should support sending response with multiple documents of the same doc-type (iOS) ([#56](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/56)) via [@phisakel](https://github.com/phisakel)@phisakel](https://github.com/phisakel)
+- Openid4vp and BLE should support sending response with multiple documents of the same doc-type (iOS) ([#56](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/56)) via [@phisakel](https://github.com/phisakel)
 - Refactor to support IssuerSigned CBOR structure [iOS] ([#53](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/53)) via [@phisakel](https://github.com/phisakel)
 - Changelog.md update ([#51](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/51)) via [@phisakel](https://github.com/phisakel)
 - Vci offer fix for filtering resolved identifiers ([#50](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/50)) via [@phisakel](https://github.com/phisakel)
 - Support mdoc Authentication for OpenId4Vp ([#46](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/46)) via [@phisakel](https://github.com/phisakel)
 - OpenID4VCI: Allow partial issuing when some documents fail to issue ([#48](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/48)) via [@phisakel](https://github.com/phisakel)
-- Issuing - Support for credential offer ([#45](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/45)) via [@phisakel](https://github.com/phisakel).com/phisakel)
-- Support OpenID4VCI credential offer (resolution of credential offer, issuing of specific doc types) ([#44](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/44)) via [@phisakel](https://github.com/phisakel)ithub.com/phisakel)
+- Issuing - Support for credential offer ([#45](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/45)) via [@phisakel](https://github.com/phisakel)
+- Support OpenID4VCI credential offer (resolution of credential offer, issuing of specific doc types) ([#44](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/44)) via [@phisakel](https://github.com/phisakel)
 - Chore: Update dependencies for udi-lib-ios-iso18013-data-transfer to … ([#43](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/43)) via [@phisakel](https://github.com/phisakel)
-- Return the QR code to the device engagement in string representation ([#42](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/42)) via [@akarabashov](https://github.com/akarabashov)](https://github.com/phisakel)
+- Return the QR code to the device engagement in string representation ([#42](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/42)) via [@akarabashov](https://github.com/akarabashov)
 - Centralization of sec workflows ([#21](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/21)) via [@christosservosNCIN](https://github.com/christosservosNCIN)
 - [fix] sdjwt case fix ([#36](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/36)) via [@dtsiflit](https://github.com/dtsiflit)
 - Update openid4vci library to v0.0.7 ([#39](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/39)) via [@phisakel](https://github.com/phisakel)
 - Update OpenID4VP to v0.0.74 ([#37](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/37)) via [@phisakel](https://github.com/phisakel)
-- Update dependencies to latest versions ([#35](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/35)) via [@phisakel](https://github.com/phisakel)sakel](https://github.com/phisakel)
+- Update dependencies to latest versions ([#35](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/35)) via [@phisakel](https://github.com/phisakel)
 - Update dependencies and refactor StorageManager to support multiple documents with same docType ([#34](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/34)) via [@phisakel](https://github.com/phisakel)
 - Update changelog.md ([#32](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/32)) via [@phisakel](https://github.com/phisakel)
-- Update dependencies and changelog ([#30](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/30)) via [@phisakel](https://github.com/phisakel)/phisakel)
-- Updates due to security helpers changes ([#29](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/29)) via [@phisakel](https://github.com/phisakel)ithub.com/phisakel)
-- Updated Presentation Definition Parsing ([#28](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/28)) via [@phisakel](https://github.com/phisakel)ithub.com/phisakel)
+- Update dependencies and changelog ([#30](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/30)) via [@phisakel](https://github.com/phisakel)
+- Updates due to security helpers changes ([#29](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/29)) via [@phisakel](https://github.com/phisakel)
+- Updated Presentation Definition Parsing ([#28](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/28)) via [@phisakel](https://github.com/phisakel)
 - Update eudi-lib-ios-siop-openid4vp-swift to version 0.0.72 ([#27](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/27)) via [@phisakel](https://github.com/phisakel)
 - Check if iaca variable is nil, refactor to use multiple device private keys ([#23](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/23)) via [@phisakel](https://github.com/phisakel)
-- Update README.md ([#25](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/25)) via [@vkanellopoulos](https://github.com/vkanellopoulos)- Update SECURITY.md ([#22](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/22)) via [@vkanellopoulos](https://github.com/vkanellopoulos)- Use subjectDistinguishedName for openID4vp verifier, update packages ([#20](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/20)) via [@phisakel](https://github.com/phisakel)- Fix for verifier name ([#19](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/19)) via [@phisakel](https://github.com/phisakel)- Reader auth for openid4vp, readme overview ([#18](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/18)) via [@phisakel](https://github.com/phisakel)
+- Update README.md ([#25](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/25)) via [@vkanellopoulos](https://github.com/vkanellopoulos)
+- Update SECURITY.md ([#22](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/22)) via [@vkanellopoulos](https://github.com/vkanellopoulos)
+- Use subjectDistinguishedName for openID4vp verifier, update packages ([#20](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/20)) via [@phisakel](https://github.com/phisakel)
+- Fix for verifier name ([#19](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/19)) via [@phisakel](https://github.com/phisakel)
+- Reader auth for openid4vp, readme overview ([#18](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/18)) via [@phisakel](https://github.com/phisakel)
 - SendResponse takes an onSuccess callback function ([#17](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/17)) via [@phisakel](https://github.com/phisakel)
-- Add BlueECC dependency and update eudi-lib-ios-siop-openid4vp version ([#16](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/16)) via [@phisakel](https://github.com/phisakel)
+- Add BlueECC dependency and update eudi-lib-ios-siop-openid4vp-swift version ([#16](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/16)) via [@phisakel](https://github.com/phisakel)
 - OpenID4VciRedirectUri public property in wallet kit ([#15](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/15)) via [@phisakel](https://github.com/phisakel)
 - Changes for Secure Enclave use ([#14](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/14)) via [@phisakel](https://github.com/phisakel)
 - Fixes after updating OpenID4VCI library ([#13](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/pull/13)) via [@phisakel](https://github.com/phisakel)
