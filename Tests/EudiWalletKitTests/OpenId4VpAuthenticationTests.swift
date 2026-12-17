@@ -513,6 +513,42 @@ struct OpenId4VpAuthenticationTests {
 		}
 	}
 
+	@Test("A registration certificate does not change how an unsatisfiable query is reported", arguments: [true, false], [true, false])
+	func reportsUnsatisfiableQueryWithRegistration(enforce: Bool, registered: Bool) async throws {
+		let fixture = try CertificateFixture()
+		let requested = "org.example.unknown"
+		for clientId in fixture.clientIds {
+			let token = try fixture.token(clientId: clientId, validSignature: true, requestedDocType: requested,
+				registration: fixture.registration(docType: registered ? requested : "org.example.other"))
+			let (service, network) = try await makeService(clientId: clientId, token: token, anchors: [fixture.der],
+				registration: enforce ? .enforce : .warning, validRegistrationStatus: true)
+			do {
+				_ = try await service.receiveRequest()
+				Issue.record("Expected the request to fail")
+			} catch let error as WalletError {
+				#expect(error.code == .credentialNotFound)
+				#expect(error.context["docType"] == requested)
+			}
+			#expect(await network.posts == 1)
+			#expect(await network.postBodies.last?.contains("error=access_denied") == true)
+			#expect(await network.postBodies.last?.contains(requested) == false)
+			#expect(await service.wrpRegistrationValidator.wrpVpWarnings[""]?.contains { $0.reason == .other } == true)
+		}
+	}
+
+	@Test("A satisfiable query beyond the registration reaches consent with an over-asking warning", arguments: [true, false])
+	func keepsOverAskingWarningWithRegistration(enforce: Bool) async throws {
+		let fixture = try CertificateFixture()
+		let token = try fixture.token(clientId: fixture.clientIds[0], validSignature: true,
+			registration: fixture.registration(docType: "org.example.other"))
+		let (service, network) = try await makeService(clientId: fixture.clientIds[0], token: token, anchors: [fixture.der],
+			registration: enforce ? .enforce : .warning, validRegistrationStatus: true)
+		#expect(try await service.receiveRequest().count == 1)
+		let reasons = (service.wrpVerifierWarnings ?? [:]).values.joined().map(\.reason)
+		#expect(reasons.contains(.overAskedClaims(docType: Self.docType, claims: nil)))
+		#expect(await network.posts == 0)
+	}
+
 	@Test("Preregistered requests report an unsatisfiable query to the verifier", arguments: [false, true])
 	func reportsUnsatisfiableQueryForPreregisteredRequest(byReference: Bool) async throws {
 		let fixture = try CertificateFixture()
@@ -655,7 +691,8 @@ struct OpenId4VpAuthenticationTests {
                              anchors: [Data] = [], registration: RegistrationMode = .disabled,
                              readerTrustPolicy: TrustPolicy = .enforce, defaultPolicy: TrustPolicy = .enforce,
                              clientIdSchemes: [ClientIdScheme]? = nil,
-                             errorDispatchPolicy: ErrorDispatchPolicy = .allClients
+                             errorDispatchPolicy: ErrorDispatchPolicy = .allClients,
+                             validRegistrationStatus: Bool = false
     ) async throws -> (OpenId4VpService, RequestNetworking) {
         let registrationPolicy: TrustPolicy = registration == .warning ? .warning : .enforce
         #if canImport(EudiEtsi1196x2)
@@ -683,10 +720,13 @@ struct OpenId4VpAuthenticationTests {
             }
         }
         let network = RequestNetworking(token: token ?? "")
+        let validator = validRegistrationStatus
+            ? WrpVpRegistrationValidator(trustConfig: trust, dcqlQueryable: DefaultDcqlQueryable(credentials: [:], claimPaths: [:]), statusCheck: { _, _ in .valid })
+            : WrpVpRegistrationValidator(trustConfig: trust)
         let service = try await OpenId4VpService(parameters: parameters, qrCode: Data(url.string!.utf8),
             openID4VpConfig: .init(clientIdSchemes: clientIdSchemes, validateRegistrationCertificate: registration != .disabled,
                 errorDispatchPolicy: errorDispatchPolicy), networking: network,
-            trustConfig: trust, wrpRegistrationValidator: .init(trustConfig: trust))
+            trustConfig: trust, wrpRegistrationValidator: validator)
         return (service, network)
     }
 
@@ -736,14 +776,24 @@ struct OpenId4VpAuthenticationTests {
             try serializer.serialize(certificate)
             der = Data(serializer.serializedBytes)
         }
-        func token(clientId: String, validSignature: Bool, invalidRegistration: Bool = false, requestedDocType: String? = nil) throws -> String {
+        func token(clientId: String, validSignature: Bool, invalidRegistration: Bool = false, requestedDocType: String? = nil, registration: String? = nil) throws -> String {
             let header = try JSONSerialization.data(withJSONObject: ["alg": "ES256", "typ": "oauth-authz-req+jwt", "x5c": [der.base64EncodedString()]])
             var claims = OpenId4VpAuthenticationTests.payload(clientId: clientId, requestedDocType: requestedDocType)
             if invalidRegistration { claims["verifier_info"] = [["format": "registration_cert", "data": "invalid-registration-certificate"]] }
+            if let registration { claims["verifier_info"] = [["format": "registration_cert", "data": registration]] }
             let payload = try JSONSerialization.data(withJSONObject: claims)
             let input = "\(Self.base64URL(header)).\(Self.base64URL(payload))"
             let signature = validSignature ? try key.signature(for: Data(input.utf8)).rawRepresentation : Data(repeating: 0, count: 64)
             return "\(input).\(Self.base64URL(signature))"
+        }
+        /// A registration certificate signed with the fixture key, registering `family_name` of `docType`
+        func registration(docType: String) throws -> String {
+            let header = try JSONSerialization.data(withJSONObject: ["alg": "ES256", "typ": WRPRC_JWT_TYPE, "x5c": [der.base64EncodedString()]])
+            let payload = try JSONSerialization.data(withJSONObject: ["sub": "registered-party",
+                "credentials": [["format": "mso_mdoc", "meta": ["doctype_value": docType], "claim": [["path": ["org.iso.18013.5.1", "family_name"]]]]],
+                "status": ["status_list": ["idx": 0, "uri": "https://status.example/list"]]])
+            let input = "\(Self.base64URL(header)).\(Self.base64URL(payload))"
+            return "\(input).\(Self.base64URL(try key.signature(for: Data(input.utf8)).rawRepresentation))"
         }
         func preregistered(clientId: String) throws -> PreregisteredClient {
             let coordinates = key.publicKey.x963Representation.dropFirst()

@@ -128,8 +128,13 @@ public actor WrpVpRegistrationValidator {
 		do {
 			let failure = try await validateRegistration(wrpac: wrpac, wrprcData: wrprcData) { policy in
 				guard let dcqlQueryable else { throw WalletError(description: "DCQL queryable not computed", code: .internalError) }
-				let options = try OpenId4VpUtils.resolveDcql(dcql, queryable: dcqlQueryable)
-				OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: options, policy: policy, sdJwtDocuments: dcqlQueryable.sdJwtDocuments, wrpVpWarnings: &wrpVpWarnings)
+				do {
+					let options = try OpenId4VpUtils.resolveDcql(dcql, queryable: dcqlQueryable)
+					OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: options, policy: policy, sdJwtDocuments: dcqlQueryable.sdJwtDocuments, wrpVpWarnings: &wrpVpWarnings)
+				} catch {
+					// A query the wallet cannot satisfy is not a registration failure; the presentation service reports it.
+					wrpVpWarnings["", default: []].append(PresentationPolicyViolation(reason: .other, message: "Request scope could not be checked: \(error.localizedDescription)"))
+				}
 			}
 			if let failure { return .notGranted(error: PolicyViolation(failure)) }
 			return .granted(warnings: wrpVpWarnings.mapValues { $0.map { PolicyViolation($0.message) } })
