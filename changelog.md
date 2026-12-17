@@ -2,6 +2,7 @@
 
 - Offer SD-JWT credentials without an `exp` claim for presentation while they have uses remaining ([#648](https://github.com/eu-digital-identity-wallet/eudi-lib-ios-wallet-kit/issues/648)).
 - `deleteDocument(id:status:)` removes a pending document, which is kept in memory only, without calling the storage service. Deleting pending documents no longer logs a `credentialDeletion` transaction.
+- With a registration certificate and `wrprcVpTrustPolicy` `.enforce`, an OpenID4VP request that the wallet cannot satisfy is no longer refused as a registration failure. It fails with the `WalletError` code of the query, such as `.credentialNotFound`, and the verifier receives `access_denied` instead of `invalid_request`. `WrpVpRegistrationValidator.validateCertificate` grants such a request and records that the scope was not checked as an `.other` warning.
 
 ## v1.3.2
 
