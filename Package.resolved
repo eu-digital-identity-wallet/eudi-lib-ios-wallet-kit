@@ -1,5 +1,5 @@
 {
-  "originHash" : "65c5a32e63989f4cb0804284eedfd02abd56b011f49779e9cb7f7fbe254906e4",
+  "originHash" : "22d14fa468c9c2a57081374fea88ee578563fba4f6446de2ddccc91fed7dcccf",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-ios-openid4vci-swift.git",
       "state" : {
-        "revision" : "80393edffa752f2fad7bfe3d7caeecabca7cffaa",
-        "version" : "1.0.0"
+        "revision" : "b10d9da7e9d5ba0c35a969a32a38a9ba48d9acc5",
+        "version" : "1.0.2"
       }
     },
     {
