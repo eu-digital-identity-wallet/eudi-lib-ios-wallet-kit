@@ -157,12 +157,11 @@ extension SignedSDJWT {
 	}
 
 	static func buildSdJwtElementTree(itemsReq: [RequestItem], allPaths: OrderedSet<ClaimPath>, docClaims: [DocClaim], isMandatory: (RequestItem) -> Bool, parentPath: [String], disclosuresPerClaimPath: [ClaimPath: [Disclosure]]? = nil) -> [SdJwtElement] {
-		// Each path includes its ancestor disclosures. Selecting a container does not
-		// select the additional disclosures needed by its children.
+		// Match SignedSDJWT.present(query:): a requested path also selects its descendants.
 		func disclosures(for items: [RequestItem]) -> Set<Disclosure> {
 			Set(items.flatMap { item in
 				disclosuresPerClaimPath?.filter { path, _ in
-					path.value.count == item.claimPath.value.count && item.claimPath.contains2(path)
+					item.claimPath.contains2(path)
 				}.values.flatMap { $0 } ?? []
 			}.filter { !$0.isEmpty })
 		}
@@ -182,7 +181,7 @@ extension SignedSDJWT {
 			let storedClaim = requests[0].findDocClaimByPath(docClaims: docClaims, requestPath: currentPath)
 			var groupItems = requests
 			if let storedClaim, case .array = storedClaim.dataValue,
-			   let wildcard = requests.first(where: { $0.elementPath == currentPath + [""] }) {
+			   let wildcard = requests.first(where: { $0.elementPath.count == depth + 1 && $0.claimPath.value.last == .allArrayElements }) {
 				// A terminal wildcard is one selectable row for the entire array.
 				let visibleClaim = disclosuresPerClaimPath.map {
 					Self.filterDisplayedClaim(storedClaim, disclosuresPerClaimPath: $0, selectedDisclosures: disclosures(for: [wildcard]))
@@ -213,6 +212,8 @@ extension SignedSDJWT {
 				}
 			}
 			let element = exactItem.extractSdJwtElement(allPaths: allPaths, docClaim: filteredDocClaim, isMandatory: isMandatory(exactItem), overridePath: currentPath, nestedElements: nestedElements)
+			// A grouping row must not turn a child request into a request for all siblings.
+			element.isGroupingOnly = exactItem.elementPath != currentPath
 			if !sdJwtArray.contains(element) { sdJwtArray.append(element) }
 		}
 		return sdJwtArray
@@ -238,7 +239,7 @@ extension SignedSDJWT {
 		case .dictionary:
 			summary = "{\(children.map { "\($0.name): \($0.stringValue)" }.joined(separator: ","))}"
 		case .array:
-			summary = flattenedArrayPath == nil ? "" : children.map(\.displayString).joined(separator: ",")
+			summary = children.map(\.displayString).joined(separator: ",")
 		default:
 			summary = claim.stringValue
 		}
@@ -387,8 +388,10 @@ public final class SdJwtElement: Identifiable, ObservableObject, @unchecked Send
 	public var requestItem: RequestItem {
 		RequestItem(elementPath: elementPath, intentToRetain: intentToRetain, isOptional: isOptional)
 	}
+	fileprivate var isGroupingOnly = false
+
 	public var selectedRequestItems: [RequestItem] {
-		[requestItem] + (nestedElements?.filter(\.isValidAndSelected).flatMap(\.selectedRequestItems) ?? [])
+		(isGroupingOnly ? [] : [requestItem]) + (nestedElements?.filter(\.isValidAndSelected).flatMap(\.selectedRequestItems) ?? [])
 	}
 
 	public static func == (lhs: SdJwtElement, rhs: SdJwtElement) -> Bool { lhs.elementPath == rhs.elementPath }
