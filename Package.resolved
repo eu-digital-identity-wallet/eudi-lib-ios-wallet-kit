@@ -1,5 +1,5 @@
 {
-  "originHash" : "22d14fa468c9c2a57081374fea88ee578563fba4f6446de2ddccc91fed7dcccf",
+  "originHash" : "c7bf3bc20e9c8026918efe6f3132f6599d9b5c6f56c2369b736ad66a0ac33f09",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/eu-digital-identity-wallet/eudi-lib-sdjwt-swift.git",
       "state" : {
-        "revision" : "af032247bff8fef17a565e869d6276598b1e7485",
-        "version" : "1.0.0"
+        "revision" : "03f387a45ca89613b38aae798d2604cd3485893f",
+        "version" : "1.0.1"
       }
     },
     {
