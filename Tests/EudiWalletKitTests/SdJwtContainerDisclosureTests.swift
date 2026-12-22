@@ -28,38 +28,68 @@ import eudi_lib_sdjwt_swift
 
 @Suite("SD-JWT container disclosure display")
 struct SdJwtContainerDisclosureTests {
-    @Test("Container requests show only values carried by the selected disclosures", arguments: [false, true])
+    @Test("Container requests include all descendant disclosures", arguments: [false, true])
     func birthplace(includeLocality: Bool) throws {
         let fixture = try makeFixture()
         var paths = [["place_of_birth"]]
         if includeLocality { paths.append(["place_of_birth", "locality"]) }
         let element = try extract(fixture, paths: paths)
-        #expect(element.docClaim?.children?.map(\.name) == (includeLocality ? ["locality"] : []))
-        #expect(element.stringValue == (includeLocality ? "{locality: Luxembourg}" : "{}"))
+        let children = try #require(element.docClaim?.children)
+        #expect(children.map(\.name).sorted() == ["country", "locality", "region"])
+        #expect(element.stringValue?.contains("locality: Luxembourg") == true)
         #expect(element.docClaim?.stringValue == element.stringValue)
         #expect(element.nestedElements?.map(\.elementPath) == (includeLocality ? [["place_of_birth", "locality"]] : nil))
-        let presented = try #require(try fixture.token.present(query: Set(paths.map { RequestItem(elementPath: $0).claimPath })))
+        #expect(element.selectedRequestItems.map(\.elementPath) == paths)
+        let presented = try #require(try fixture.token.present(query: Set(element.selectedRequestItems.map(\.claimPath))))
         let value = try presented.recreateClaims().recreatedClaims["place_of_birth"]
-        #expect(value.dictionaryValue.keys.sorted() == (includeLocality ? ["locality"] : []))
+        #expect(value.dictionaryValue.keys.sorted() == children.map(\.name).sorted())
         // Building presentation elements must not mutate the stored credential claims.
         #expect(fixture.claims.first { $0.name == "place_of_birth" }?.children?.count == 3)
     }
 
-    @Test("Array containers have empty display values and visible entries display their own values", arguments: [false, true])
+    @Test("Array containers show disclosed entries without requiring a trailing null", arguments: [false, true])
     func nationalities(includeEntry: Bool) throws {
         let fixture = try makeFixture()
         var paths = [["nationalities"]]
         if includeEntry { paths.append(["nationalities", "0"]) }
         let element = try extract(fixture, paths: paths)
         let claim = try #require(element.docClaim)
-        #expect(element.stringValue == "")
-        #expect(claim.displayString.isEmpty)
-        #expect(claim.children?.map(\.displayString) == (includeEntry ? ["LU"] : []))
+        #expect(element.stringValue == "LU")
+        #expect(claim.displayString == "LU")
+        #expect(claim.children?.map(\.displayString) == ["LU"])
         #expect(element.nestedElements?.map(\.stringValue) == (includeEntry ? ["LU"] : nil))
-        let presented = try #require(try fixture.token.present(query: Set(paths.map { RequestItem(elementPath: $0).claimPath })))
+        #expect(element.selectedRequestItems.map(\.elementPath) == paths)
+        let presented = try #require(try fixture.token.present(query: Set(element.selectedRequestItems.map(\.claimPath))))
         let recreated = try presented.recreateClaims().recreatedClaims
         let resolved = SdJwtUtils.resolveNestedSdClaims(recreated, disclosures: presented.disclosures, hashingAlg: "sha-256")
-        #expect(resolved["nationalities"].arrayValue.map(\.stringValue) == (includeEntry ? ["LU"] : []))
+        #expect(resolved["nationalities"].arrayValue.map(\.stringValue) == ["LU"])
+    }
+
+    @Test("A child-only request previews and presents only that child")
+    func localityOnly() throws {
+        let fixture = try makeFixture()
+        let path = ["place_of_birth", "locality"]
+        let element = try extract(fixture, paths: [path])
+        #expect(element.stringValue == "{locality: Luxembourg}")
+        #expect(element.selectedRequestItems.map(\.elementPath) == [path])
+        let query = Set(element.selectedRequestItems.map(\.claimPath))
+        let presented = try #require(try fixture.token.present(query: query))
+        let value = try presented.recreateClaims().recreatedClaims["place_of_birth"]
+        #expect(value.dictionaryValue.keys.sorted() == ["locality"])
+    }
+
+    @Test("An array request and its wildcard preview the same values without rewriting the path")
+    func arrayPaths() throws {
+        let fixture = try makeFixture()
+        let array = try extract(fixture, paths: [["mixed"]])
+        let wildcard = try extract(fixture, paths: [["mixed", ""]])
+        #expect(array.stringValue == "private,visible")
+        #expect(array.stringValue == wildcard.stringValue)
+        #expect(array.selectedRequestItems.map(\.elementPath) == [["mixed"]])
+
+        let indexed = try extract(fixture, paths: [["mixed", "1"]])
+        #expect(indexed.stringValue == "visible")
+        #expect(indexed.selectedRequestItems.map(\.elementPath) == [["mixed", "1"]])
     }
 
     @Test("A trailing null shows the array values in one selectable row")
@@ -83,30 +113,31 @@ struct SdJwtContainerDisclosureTests {
         #expect(elements.selectedItemsDictionary[""]?.map(\.claimPath) == [item.claimPath])
     }
 
-    @Test("Inline children remain visible and nested summaries omit separate disclosures")
+    @Test("Nested summaries include both inline and separately disclosed children")
     func inlineChildren() throws {
         let fixture = try makeFixture()
         let element = try extract(fixture, paths: [["profile"]])
         let details = try #require(element.docClaim?.children?.first)
         #expect(details.name == "details")
-        #expect(details.children?.map(\.name) == ["visible"])
-        #expect(details.stringValue == "{visible: included}")
-        #expect(element.stringValue == "{details: {visible: included}}")
+        #expect(details.children?.map(\.name).sorted() == ["hidden", "visible"])
+        #expect(details.stringValue.contains("visible: included"))
+        #expect(details.stringValue.contains("hidden: secret"))
+        #expect(element.stringValue == "{details: \(details.stringValue)}")
         #expect(element.docClaim?.style == "profile-style")
     }
 
     @Test("Over-asking uses the children revealed by an SD-JWT container request")
     func containerPolicy() throws {
         let fixture = try makeFixture()
-        try expectPolicy(fixture, requested: [["place_of_birth"]], allowed: [["place_of_birth", "locality"]], warning: false)
+        try expectPolicy(fixture, requested: [["place_of_birth"]], allowed: [["place_of_birth", "locality"]], warning: true)
         try expectPolicy(fixture, requested: [["place_of_birth"]], allowed: [["nationalities"]], warning: true)
         try expectPolicy(fixture, requested: [["place_of_birth"], ["place_of_birth", "region"]],
                          allowed: [["place_of_birth", "locality"]], warning: true)
         try expectPolicy(fixture, requested: [["profile"]], allowed: [["profile", "details", "hidden"]], warning: true)
-        try expectPolicy(fixture, requested: [["profile"]], allowed: [["profile", "details", "visible"]], warning: false)
+        try expectPolicy(fixture, requested: [["profile"]], allowed: [["profile", "details", "visible"]], warning: true)
         try expectPolicy(fixture, requested: [["nationalities"]], allowed: [["nationalities", 0]], warning: false)
         try expectPolicy(fixture, requested: [["mixed"]], allowed: [["mixed", 0]], warning: true)
-        try expectPolicy(fixture, requested: [["mixed"]], allowed: [["mixed", 1]], warning: false)
+        try expectPolicy(fixture, requested: [["mixed"]], allowed: [["mixed", 1]], warning: true)
     }
 
     private func expectPolicy(_ fixture: Fixture, requested: [[String]], allowed: [[Any]], warning: Bool,
