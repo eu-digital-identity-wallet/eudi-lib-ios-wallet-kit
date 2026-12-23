@@ -457,7 +457,11 @@ public final class OpenId4VpService: @unchecked Sendable, PresentationService {
 		docsSdJwt = docJwtStrings.compactMapValues { try? parser.getSignedSdJwt(serialisedString: $0) }
 		// make dcqlQueryable
 		let credentialMap = OpenId4VpUtils.makeCredentialMap(
-			idsToDocTypes: transferInfo.idsToDocTypes,
+			idsToDocTypes: transferInfo.idsToDocTypes.filter { id, type in
+				// Type-only queries have no claim lookup to exclude unavailable credentials.
+				guard let format = transferInfo.dataFormats[id], format == formatsRequested[type] else { return false }
+				return format == .cbor ? docsCbor?[id] != nil : docsSdJwt[id] != nil
+			},
 			formatsRequested: formatsRequested
 		)
 		var claimPaths = [Document.ID: [ClaimPath]]()
