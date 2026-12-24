@@ -1375,5 +1375,20 @@ struct DcqlQueryTests {
 		OpenId4VpUtils.validateDcqlPolicy(credentialSetOptions: options, policy: policy, wrpVpWarnings: &warnings)
 		#expect(warnings.isEmpty)
 	}
+
+	@Test func matchingCredentialsAreOfferedInTheSameOrderForEveryRequest() throws {
+		let dcql = try JSONDecoder().decode(DCQL.self, from: Data(#"""
+			{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["pid"]},"claims":[{"path":["name"]}]}]}
+			"""#.utf8))
+		let ids = (1...8).map { "doc\($0)" }
+		let offeredOrders = try (1...10).map { _ in
+			// Each request builds a new queryable from the wallet's documents.
+			let queryable = DefaultDcqlQueryable(
+				credentials: Dictionary(uniqueKeysWithValues: ids.map { ($0, ("pid", DocDataFormat.sdjwt)) }),
+				claimPaths: Dictionary(uniqueKeysWithValues: ids.map { ($0, [ClaimPath([.claim(name: "name")])]) }))
+			return try OpenId4VpUtils.resolveDcql(dcql, queryable: queryable).values.flatMap { $0.map(\.credentialId) }
+		}
+		#expect(Set(offeredOrders).count == 1)
+	}
 }
 #endif

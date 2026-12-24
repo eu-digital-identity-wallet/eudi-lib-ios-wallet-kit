@@ -53,7 +53,7 @@ public final class DefaultDcqlQueryable: DcqlQueryable, Sendable {
 	public func getCredentials(docOrVctType: DocType, docDataFormat: DocDataFormat) -> [Document.ID] {
 		credentials.filter { _, value in
 			value.docType == docOrVctType && value.format == docDataFormat
-		}.map { $0.key }
+		}.map { $0.key }.sorted()
 	}
 
 	public func getAllClaimPaths(id: Document.ID) -> [ClaimPath] {
