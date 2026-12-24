@@ -152,15 +152,6 @@ private actor MdocTransactionTestSecureArea: SecureArea {
     func getStorage() async -> any SecureKeyStorage { await base.getStorage() }
 }
 
-private actor MdocTransactionNetwork: Networking {
-    var bodies: [String] = []
-    func data(from url: URL) async throws -> (Data, URLResponse) { throw URLError(.unsupportedURL) }
-    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        bodies.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
-        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-    }
-}
-
 extension MdocTransactionDataTests {
     @Test(arguments: ["approved", "unauthorized", "conflict", "declined", "missingKey"])
     func serviceConsentResponseAndErrors(scenario: String) async throws {
@@ -168,18 +159,9 @@ extension MdocTransactionDataTests {
         let area = MdocTransactionTestSecureArea.shared
         SecureAreaRegistry.shared.register(secureArea: area)
         let publicKey = try #require(try await area.createKeyBatch(id: id, credentialOptions: .init(credentialPolicy: .rotateUse, batchSize: 1), keyOptions: .init(curve: .P256)).first)
-        let source = try #require(Data(name: "mdoc-mdl", ext: "txt", from: Bundle.module))
-        let bytes = try #require(Data(base64URLEncoded: String(decoding: source, as: UTF8.self).filter { !$0.isWhitespace }))
-        let original = try IssuerSigned(data: Array(bytes))
-        // Synthetic issuer fixture: replace only the device key/authorizations. This test
-        // exercises holder signing and dispatch, not issuer signature verification.
-        guard case .map(var msoMap) = original.issuerAuth.mso.toCBOR(options: CBOROptions()) else { Issue.record("Missing MSO"); return }
         let authorization: KeyAuthorizations? = scenario == "unauthorized" ? nil : .init(dataElements: [namespace: ["qesApproval"]])
-        msoMap[.utf8String("deviceKeyInfo")] = DeviceKeyInfo(deviceKey: publicKey, keyAuthorizations: authorization).toCBOR(options: CBOROptions())
-        let mso = try MobileSecurityObject(cbor: .map(msoMap))
-        let auth = IssuerAuth(mso: mso, msoRawData: CBOR.map(msoMap).taggedEncoded.encode(), verifyAlgorithm: original.issuerAuth.verifyAlgorithm,
-            signature: original.issuerAuth.signature, x5chain: original.issuerAuth.x5chain, statusList: nil)
-        let fixture = IssuerSigned(issuerNameSpaces: original.issuerNameSpaces, issuerAuth: auth)
+        let fixture = try PresentationTestFixtures.mdl(publicKey: publicKey, authorization: authorization)
+        let mso = fixture.issuerAuth.mso
         let transaction = try approval()
         var url = URLComponents(string: "openid4vp://authorize")!
         let query = #"{"credentials":[{"id":"mdoc","format":"mso_mdoc","meta":{"doctype_value":"org.iso.18013.5.1.mDL"},"claims":[{"path":["org.iso.18013.5.1","family_name"]}]}]}"#
@@ -198,7 +180,7 @@ extension MdocTransactionDataTests {
             documentKeyIndexes: [id: 0], docMetadata: [:], docDisplayNames: [:],
             docKeyInfos: scenario == "missingKey" ? [:] : [id: DocKeyInfo(secureAreaName: MdocTransactionTestSecureArea.name, batchSize: 1, credentialPolicy: .rotateUse).toData()],
             trustValidator: trust.accessTrustManager, deviceAuthMethod: "deviceSignature", idsToDocTypes: [id: mso.docType], hashingAlgs: [:], bleTransferMode: .server)
-        let network = MdocTransactionNetwork()
+        let network = PresentationTestNetwork()
         let service = try await OpenId4VpService(parameters: parameters, qrCode: Data(url.string!.utf8),
             openID4VpConfig: .init(supportedTransactionDataTypes: [.qesApprovalRequest], validateRegistrationCertificate: false),
             networking: network, trustConfig: trust, wrpRegistrationValidator: .init(trustConfig: trust))

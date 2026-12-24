@@ -198,23 +198,7 @@ struct TransactionDataServiceTests {
         SecureAreaRegistry.shared.register(secureArea: area)
         let publicKey = try #require(try await area.createKeyBatch(id: id,
             credentialOptions: .init(credentialPolicy: .rotateUse, batchSize: 1), keyOptions: .init(curve: .P256)).first)
-        let keyBytes = publicKey.x963Representation
-        let jwk = ["kty": "EC", "crv": "P-256",
-                   "x": Data(keyBytes.dropFirst().prefix(32)).base64URLEncodedString(),
-                   "y": Data(keyBytes.suffix(32)).base64URLEncodedString()]
-        let source = try #require(Data(name: "sjwt-pid-python", ext: "txt", from: Bundle.module))
-        var parts = String(decoding: source, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            .components(separatedBy: "~")
-        var jwt = parts[0].components(separatedBy: ".")
-        let payloadData = try #require(Data(base64URLEncoded: jwt[1]))
-        var payload = try #require(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
-        // Synthetic stored credential: retain the fixture's disclosures, but bind it to
-        // our holder key. Request reception does not reverify the issuer signature.
-        payload["vct"] = heldVct
-        payload["cnf"] = ["jwk": jwk]
-        jwt[1] = try JSONSerialization.data(withJSONObject: payload).base64URLEncodedString()
-        parts[0] = jwt.joined(separator: ".")
-        let credential = Data(parts.joined(separator: "~").utf8)
+        let credential = try PresentationTestFixtures.pid(publicKey: publicKey, heldVct: heldVct)
         #expect(try SdJwtUtils.parseCnfBindingKeys(fromDocumentData: credential).count == 1)
 
         let object: [String: Any] = ["type": QesApprovalRequest.typeIdentifier, "credential_ids": ["pid"],
@@ -240,7 +224,7 @@ struct TransactionDataServiceTests {
             docKeyInfos: [id: DocKeyInfo(secureAreaName: KeyAttestationTestSecureArea.name, batchSize: 1, credentialPolicy: .rotateUse).toData()],
             trustValidator: trust.accessTrustManager, deviceAuthMethod: "deviceSignature", idsToDocTypes: [id: heldVct],
             hashingAlgs: [id: "sha-256"], bleTransferMode: .server)
-        let network = TransactionServiceNetwork()
+        let network = PresentationTestNetwork()
         let service = try await OpenId4VpService(parameters: parameters, qrCode: Data(url.string!.utf8),
             openID4VpConfig: .init(supportedTransactionDataTypes: [.qesApprovalRequest], validateRegistrationCertificate: false),
             networking: network, trustConfig: trust, wrpRegistrationValidator: .init(trustConfig: trust))
@@ -279,7 +263,7 @@ struct TransactionDataServiceTests {
         let parameters = InitializeTransferData(dataFormats: [:], documentData: [:], documentKeyIndexes: [:],
             docMetadata: [:], docDisplayNames: [:], docKeyInfos: [:], trustValidator: trust.accessTrustManager,
             deviceAuthMethod: "deviceSignature", idsToDocTypes: [:], hashingAlgs: [:], bleTransferMode: .server)
-        let network = TransactionServiceNetwork()
+        let network = PresentationTestNetwork()
         let service = try await OpenId4VpService(parameters: parameters, qrCode: Data(url.string!.utf8),
             openID4VpConfig: .init(supportedTransactionDataTypes: [.qesApprovalRequest], validateRegistrationCertificate: false),
             networking: network, trustConfig: trust, wrpRegistrationValidator: .init(trustConfig: trust))
@@ -297,15 +281,6 @@ struct TransactionDataServiceTests {
         #expect(log.transactionResult == .notCompleted)
         #expect(log.transactionalData?.content.count == 1)
         #expect(log.transactionalData?.content.first?["type"].string == QesApprovalRequest.typeIdentifier)
-    }
-}
-
-private actor TransactionServiceNetwork: Networking {
-    var bodies: [String] = []
-    func data(from url: URL) async throws -> (Data, URLResponse) { throw URLError(.unsupportedURL) }
-    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        bodies.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
-        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 #endif
